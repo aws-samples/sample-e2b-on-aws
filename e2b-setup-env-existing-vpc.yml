@@ -274,7 +274,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: !Sub "${AWS::StackName}-vpc-lookup"
-      Runtime: python3.9
+      Runtime: python3.14
       Handler: index.handler
       Role: !GetAtt VpcLookupRole.Arn
       Timeout: 60
