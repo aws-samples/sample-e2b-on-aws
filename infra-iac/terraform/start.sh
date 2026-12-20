@@ -250,6 +250,6 @@ fi
 echo "Configuration successfully appended to $CONFIG_FILE"
 
 
-# Show the last few lines of the config file
-echo "Latest content in config file:"
-tail -n 15 "$CONFIG_FILE"
+# Show the keys appended above, not their values: many are secrets
+echo "Keys appended to config file:"
+sed -n '/^# Terraform outputs added on/,$p' "$CONFIG_FILE" | grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' | cut -d'=' -f1

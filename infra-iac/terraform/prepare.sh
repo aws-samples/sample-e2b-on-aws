@@ -48,7 +48,7 @@ while IFS='=' read -r key value || [[ -n "$key" ]]; do
     key=$(echo "$key" | xargs)
     value=$(echo "$value" | xargs)
 
-    echo "Replacing \${$key} with $value"
+    echo "Replacing \${$key}"
 
     # Replace the variable in both output files
     sed -i "s|\${$key}|$value|g" "$PROVIDER_OUTPUT" 2>/dev/null
