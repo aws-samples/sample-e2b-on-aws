@@ -91,7 +91,7 @@ x86 专有的内核参数）。该提交的其余改动没有带入。同步的�
 
 | 参数 | 说明 |
 |---|---|
-| **Stack Name** | 必须小写（例如 `e2b-infra`） |
+| **Stack Name** | 小写、最多 19 个字符且包含 `e2b`（例如 `e2b-infra`），见[堆栈名称](#堆栈名称) |
 | **VPC Configuration** | 新建 VPC 环境配置 |
 | **Environment** | `dev` 或 `prod`（prod 有更严格的资源保护机制） |
 | **Architecture** | x64 或 [AWS Graviton](https://aws.amazon.com/ec2/graviton/) |
@@ -713,32 +713,38 @@ WHERE e.source = 'snapshot' AND e.deleted_at IS NOT NULL
 
 ## 🧹 资源清理
 
-需要删除 E2B 环境时，请按以下步骤操作：
-
-**1. Terraform 资源清理**
+拆除一个部署要用两个脚本，按以下顺序执行。两者都在该部署的堡垒机上（见[步骤 3](#步骤-3--连接堡垒机)）、于仓库根目录运行：
 
 ```bash
-cd ~/infra-iac/terraform/
-terraform destroy
+cd /opt/infra/sample-e2b-on-aws
+sudo bash infra-iac/destroy.sh       # 先：部署链创建的资源
+sudo bash infra-iac/destroy-cnf.sh   # 后：CloudFormation 堆栈
 ```
 
-> **注意：** S3 存储桶需先手动清空。ALB 可能需要通过 AWS 控制台手动删除。
+两个脚本都会先列出所操作的堆栈、区域和存储桶，再要求输入堆栈名称才继续：`--yes` 跳过这个确认，`--dry-run` 只打印将要删除的内容，`--help` 列出全部选项。任何一步失败时脚本以非零退出码结束，重新运行是安全的。同一账户或同一 VPC 中有两个堆栈时，请按[同一账户中的第二个堆栈](#同一账户中的第二个堆栈)操作：那里说明了先拆哪个堆栈、哪里需要 `--keep-artifacts`。
 
-**2. CloudFormation 堆栈清理**
+**1. `destroy.sh`** 按创建的逆序删除部署链创建的资源：
 
-- 先在 RDS 控制台中禁用删除保护
-- 然后删除 CloudFormation 堆栈
+- 停止并清除（purge）Nomad job；
+- 删除构建产物：本部署的模板仓库（`e2bdev/base/<templateID>`，ID 从本部署的数据库读取）、`e2bdev/base`，`e2b-core/api`、`e2b-core/db-migrator` 和 `e2b-core/client-proxy` 仓库，模板桶和构建缓存桶中的对象，以及 E2B 桶中的 `fc-*` 前缀。`--keep-artifacts` 跳过这一项，保留 ECR 仓库和 S3 对象（`destroy-cnf.sh` 仍会清空本堆栈的桶）；
+- 关闭负载均衡器的删除保护，然后执行 `terraform destroy`：集群的 Auto Scaling 组、启动模板、安全组、IAM 角色和密钥；
+- 彻底删除 destroy 只是计划删除的 `<stack-name>-*` 密钥，以便重新部署时可以复用这些名称；
+- 在堡垒机上删除生成的文件和步骤检查点，保留 `/opt/config.properties`，但去掉后续步骤追加进去的部分。
+
+它会有意保留 orchestrator AMI（`<stack-name>-orch-*`），并打印注销它、删除其快照的命令；CloudFormation 堆栈不受影响。
+
+**2. `destroy-cnf.sh`** 清空堆栈的四个 S3 桶，然后删除堆栈及其拥有的全部资源：负载均衡器、Aurora、ElastiCache、这些桶、堡垒机及其 IAM 角色，新建 VPC 的堆栈还包括 VPC 和 NAT 网关。Terraform 状态保存在 E2B 桶中，只要它还记录着资源，脚本就拒绝执行（`--force` 会继续执行，这些资源随之成为孤儿），所以要先运行 `destroy.sh`。对 `prod` 堆栈，运行前请先在 RDS 控制台关闭 Aurora 集群的删除保护：`prod` 会开启它，而两个脚本都不会关闭它。
+
+删除是异步的，并且会连同堡垒机一起删除，您的会话随之结束；之后请在 CloudFormation 控制台查看进度。如果堆栈最终处于 `DELETE_FAILED`，常见原因是某个桶在清空之后又写入了新对象：清空它，再删除一次堆栈。
 
 **3. 手动验证**
 
-自动清理完成后，在 AWS 控制台中确认所有资源已移除：
+堆栈删除后，检查以下有意保留的资源：
 
 | 服务 | 检查项 |
 |---|---|
-| EC2 | 实例、安全组、负载均衡器 |
-| S3 | 存储桶 |
-| RDS | 数据库实例 |
-| ECR | 容器镜像仓库 |
+| EC2 | `<stack-name>-orch-*` AMI 及其快照：如不再重新部署，用 `destroy.sh` 打印的命令注销并删除 |
+| ECR | 使用了 `--keep-artifacts` 时：它保留下来的仓库 |
 
 ---
 

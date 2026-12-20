@@ -95,7 +95,7 @@ Before deploying to production, verify these critical security and reliability s
 
 | Parameter | Description |
 |---|---|
-| **Stack Name** | Must be lowercase (e.g., `e2b-infra`) |
+| **Stack Name** | Lowercase, at most 19 characters and containing `e2b` (e.g., `e2b-infra`), see [Stack name](#stack-name) |
 | **VPC Configuration** | New VPC environment configuration |
 | **Environment** | `dev` or `prod` (prod has stricter resource protection) |
 | **Architecture** | x64 or [AWS Graviton](https://aws.amazon.com/ec2/graviton/) |
@@ -781,32 +781,64 @@ For other unresolved issues, contact support.
 
 ## 🧹 Resource Cleanup
 
-When you need to delete the E2B environment, follow these steps:
-
-**1. Terraform Resource Cleanup**
+Two scripts tear a deployment down, in this order. Run both on its bastion
+([Step 3](#step-3--connect-to-bastion-machine)), from the repository root:
 
 ```bash
-cd ~/infra-iac/terraform/
-terraform destroy
+cd /opt/infra/sample-e2b-on-aws
+sudo bash infra-iac/destroy.sh       # first: what the deploy chain created
+sudo bash infra-iac/destroy-cnf.sh   # then: the CloudFormation stack
 ```
 
-> **Note:** S3 Buckets must be manually emptied first. ALBs may require manual deletion through the AWS console.
+Each prints the stack, region and buckets it works on, then asks you to type the
+stack name to continue: `--yes` skips the prompt, `--dry-run` only prints what
+would be deleted, `--help` lists the options. Both exit non-zero if a step failed,
+and re-running them is safe. For two stacks in one account or one VPC, follow
+[A second stack in the same account](#a-second-stack-in-the-same-account) for
+which goes first and where `--keep-artifacts` is needed.
 
-**2. CloudFormation Stack Cleanup**
+**1. `destroy.sh`** removes what the deploy chain created, newest first:
 
-- Disable RDS deletion protection through the RDS console first
-- Then delete the CloudFormation stack
+- stops and purges the Nomad jobs;
+- deletes the build artifacts: this deployment's template repositories
+  (`e2bdev/base/<templateID>`, IDs read from its database), `e2bdev/base`, the
+  `e2b-core/api`, `e2b-core/db-migrator` and `e2b-core/client-proxy` repositories,
+  the objects in the templates and build-cache buckets and the `fc-*` prefixes in
+  the E2B bucket. `--keep-artifacts` skips this and leaves the ECR repositories
+  and S3 objects in place (`destroy-cnf.sh` still empties the stack's buckets);
+- turns off the load balancer's deletion protection and runs `terraform destroy`:
+  the cluster's Auto Scaling groups, launch templates, security groups, IAM role
+  and secrets;
+- purges the `<stack-name>-*` secrets the destroy only scheduled for deletion, so
+  a redeploy can reuse their names;
+- on the bastion, deletes the generated files and step checkpoints, and keeps
+  `/opt/config.properties` minus the sections later steps appended to it.
+
+It keeps the orchestrator AMI (`<stack-name>-orch-*`) on purpose and prints the
+commands that deregister it and delete its snapshots, and it leaves the
+CloudFormation stack alone.
+
+**2. `destroy-cnf.sh`** empties the stack's four S3 buckets and deletes the stack
+with everything it owns: the load balancer, Aurora, ElastiCache, the buckets, the
+bastion and its IAM role, and on a new-VPC stack the VPC and its NAT gateway. It
+refuses to start while the Terraform state, which lives in the E2B bucket, still
+tracks resources (`--force` goes ahead and orphans them), so run `destroy.sh`
+first. On a `prod` stack, turn off the Aurora cluster's deletion protection in the
+RDS console before running it: `prod` turns it on and neither script turns it off.
+
+The deletion is asynchronous and takes the bastion with it, which ends your
+session; follow it in the CloudFormation console. If the stack ends in
+`DELETE_FAILED`, the usual cause is a bucket that received new objects after the
+emptying pass: empty it and delete the stack again.
 
 **3. Manual Verification**
 
-After automated cleanup, verify in the AWS console that all resources are removed:
+Once the stack is gone, check what stays on purpose:
 
 | Service | Check |
 |---|---|
-| EC2 | Instances, Security Groups, Load Balancers |
-| S3 | Buckets |
-| RDS | Database instances |
-| ECR | Container repositories |
+| EC2 | The `<stack-name>-orch-*` AMI and its snapshots: unless you redeploy, deregister and delete them with the commands `destroy.sh` printed |
+| ECR | After `--keep-artifacts`: the repositories it left in place |
 
 ---
 

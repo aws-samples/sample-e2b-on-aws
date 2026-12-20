@@ -134,15 +134,15 @@ Parameters:
 
   ExistingPublicSubnet1Id:
     Type: AWS::EC2::Subnet::Id
-    Description: ID of existing public subnet in first availability zone(not available in private access mode)
+    Description: ID of existing public subnet in first availability zone, used by the internet-facing load balancer (PublicAccess=public) and by the client nodes when ClientSubnetType=Public
 
   ExistingPublicSubnet2Id:
     Type: AWS::EC2::Subnet::Id
-    Description: ID of existing public subnet in second availability zone(not available in private access mode)
+    Description: ID of existing public subnet in second availability zone, used by the internet-facing load balancer (PublicAccess=public) and by the client nodes when ClientSubnetType=Public
 
   ExistingPublicSubnet3Id:
     Type: AWS::EC2::Subnet::Id
-    Description: ID of existing public subnet in third availability zone(not available in private access mode)
+    Description: ID of existing public subnet in third availability zone, used by the internet-facing load balancer (PublicAccess=public) and by the client nodes when ClientSubnetType=Public
 
   PublicAccess:
     Type: String
