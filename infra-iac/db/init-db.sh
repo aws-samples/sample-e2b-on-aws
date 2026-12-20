@@ -53,6 +53,8 @@ for VAR_NAME in DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD; do
         echo "Error: $VAR_NAME variable is missing in the configuration file"
         exit 1
     fi
+    # The deploy chain funnels this output into /tmp/e2b.log; keep the password out of it.
+    [ "$VAR_NAME" = "DB_PASSWORD" ] && VAR_VALUE="(set, not shown)"
     echo "Using $VAR_NAME = $VAR_VALUE"
 done
 

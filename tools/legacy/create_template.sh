@@ -104,7 +104,7 @@ if [ -f "$CONFIG_FILE" ]; then
         echo "Error: no teamApiKey in $CONFIG_FILE; re-run infra-iac/db/init-db.sh" >&2
         exit 1
     fi
-    echo "Found teamApiKey: $TEAM_API_KEY"
+    echo "Found teamApiKey in $CONFIG_FILE"
 else
     echo "Error: Configuration file $CONFIG_FILE not found"
     exit 1
