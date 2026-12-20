@@ -289,6 +289,13 @@ echo "Base image: $BASE_ECR_REPOSITORY"
 #
 # Passing a real image reference instead would switch the build to the V2 beta
 # path, which pulls the image itself and makes that push pointless.
+#
+# force skips the layer cache, and a v1 build cannot do without it. The base
+# layer's cache key is derived from FromImage
+# (orchestrator/pkg/template/build/phases/base/hash.go), which is empty here for
+# every template, so after a team's first v1 build each later one would reuse
+# that first rootfs and ignore the image pushed above - while still reporting
+# the build as ready.
 echo "Starting the build..."
 BUILD_COMPLETE_RESPONSE=$(curl -s -X POST \
   "https://api.$CFNDOMAIN/v2/templates/$TEMPLATE_ID/builds/$BUILD_ID" \
@@ -296,6 +303,7 @@ BUILD_COMPLETE_RESPONSE=$(curl -s -X POST \
   -H 'Content-Type: application/json' \
   -d "{
  \"fromImage\": \"\",
+ \"force\": true,
  \"startCmd\": \"$START_COMMAND\",
  \"readyCmd\": \"$READY_COMMAND\"
  }")
