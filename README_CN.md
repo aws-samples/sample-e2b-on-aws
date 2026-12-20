@@ -458,26 +458,64 @@ curl -X POST \
 ### 步骤 1 — 部署 CloudFormation 堆栈
 
 1. 打开 AWS CloudFormation 控制台，创建新堆栈
-2. 上传 `e2b-setup-env-existing-vpc.yml` 文件
+2. 上传 `e2b-setup-env-existing-vpc.yml` 文件（使用 AWS CLI 时见[模板大小](#模板大小)）
 3. 配置以下参数：
 
 | 参数 | 说明 |
 |---|---|
-| **Stack Name** | 必须小写（例如 `e2b-infra`） |
+| **Stack Name** | 小写、最多 19 个字符且包含 `e2b`（例如 `e2b-infra`），见[堆栈名称](#堆栈名称) |
 | `ExistingVpcId` | 您现有的 VPC ID |
-| `ExistingPrivateSubnet1Id` / `2Id` | 私有子网 ID（两个可用区） |
-| `ExistingPublicSubnet1Id` / `2Id` | 公有子网 ID（两个可用区） |
-| `PublicAccess` | `public` 或 `private` 访问模式 |
-| `ClientSubnetType` | `Private`（默认）或 `Public`；`Public` 使用上面两个公有子网，它们必须把 `0.0.0.0/0` 路由到互联网网关 |
-| **Architecture、Domain、Key Pair、DB** | 与标准部署相同 |
+| `ExistingPrivateSubnet1Id`、`ExistingPrivateSubnet2Id`、`ExistingPrivateSubnet3Id` | 私有子网 ID，三个可用区各一个 |
+| `ExistingPublicSubnet1Id`、`ExistingPublicSubnet2Id`、`ExistingPublicSubnet3Id` | 公有子网 ID，在同样的三个可用区中各一个 |
+| `PublicAccess` | `public`（默认）或 `private`，必须小写（新建 VPC 模板中是首字母大写）；`private` 时负载均衡器为内部（internal）负载均衡器，位于私有子网 |
+| `ClientSubnetType` | `Private`（默认）或 `Public`；`Public` 使用上面三个公有子网，它们必须把 `0.0.0.0/0` 路由到互联网网关 |
+| `AllowRemoteSSHIPs` | 允许 SSH 连接堡垒机的 CIDR，堡垒机位于 `ExistingPrivateSubnet1Id`。默认 `10.0.0.0/8`；如果您的 VPC 或管理网络不在这个范围内，请填写自己的范围 |
+| `Environment` | `prod`（默认）或 `dev`。`prod` 会为负载均衡器和 Aurora 集群开启删除保护，并让 Nomad server 和 API 节点使用 `m7i.4xlarge` 而不是 `t3.xlarge`（arm64：`m7g.4xlarge` 而不是 `t4g.xlarge`） |
+| `BaseDomain` | 您拥有的域名，每个部署都必须不同：`*.<BaseDomain>` 只能指向一个负载均衡器 |
+| `DBUsername` | 没有默认值，必须填写 |
+| `DBPassword` | 8-30 个字符，只能包含字母和数字，且字母和数字至少各一个 |
+| `Architecture`、`KeyName` | 与标准部署相同 |
 
 4. 模板会通过 Lambda 函数自动发现您的 VPC CIDR 块
 
+#### 模板大小
+
+该模板超过了 CloudFormation 对内联模板正文（`--template-body`）51,200 字节的上限。控制台的**上传模板文件**（Upload a template file）依然可用，因为控制台会先把文件存入 S3，再传入它的 URL。使用 AWS CLI 时，请自行上传到 S3 并使用 `--template-url`：
+
+```bash
+aws s3 cp e2b-setup-env-existing-vpc.yml s3://<bucket>/
+aws cloudformation create-stack --stack-name <stack-name> --capabilities CAPABILITY_IAM \
+  --template-url https://<bucket>.s3.<region>.amazonaws.com/e2b-setup-env-existing-vpc.yml \
+  --parameters file://<parameters>.json
+```
+
+#### 堆栈名称
+
+堆栈名称会进入资源名称和权限，因此必须满足：
+
+- **小写**：它是 S3 桶名的一部分。
+- **最多 19 个字符**：目标组名为 `<stack-name>-client-proxy` 和 `<stack-name>-nomad-server`，而目标组名最多 32 个字符。
+- **包含 `e2b`**：堡垒机的角色只能创建名称含 `e2b` 的 IAM 角色、实例配置文件、策略和密钥，而 terraform 按 `<stack-name>-...` 为它们命名。
+- **不是另一个堆栈的名称加上 `-` 后缀**，例如与 `e2b-prod` 并存的 `e2b-prod-2`：按 `<stack-name>-*` 限定的权限（例如堡垒机对集群节点的 Run Command 权限、节点终止 Auto Scaling 实例的权限）也会覆盖另一个堆栈。
+
 ### 步骤 2 — 后续步骤
 
-域名验证、堡垒机访问、DNS 设置、监控和测试均与[标准部署](#步骤-2--验证域名证书)从步骤 2 起的流程相同。
+域名验证、堡垒机访问、DNS 设置、监控和测试均与[标准部署](#步骤-2--验证域名证书)从步骤 2 起的流程相同。其中两条 DNS 记录有时间要求：
+
+- 在堆栈仍在创建时添加 ACM 验证 CNAME（[步骤 2](#步骤-2--验证域名证书)）。证书验证通过之前，堆栈一直处于 `CREATE_IN_PROGRESS`，而部署链要等堆栈创建完成才会开始。
+- 在部署链到达 `create-template` 之前，把 `*.<BaseDomain>` 指向负载均衡器（[步骤 5](#步骤-5--配置-dns-记录cloudflare)；堆栈输出 `CFNALBDNS` 即其 DNS 名称）。该步骤会等待 `https://api.<BaseDomain>/health` 五分钟，之后失败。
+
+如果您的 DNS 服务商会代理流量（例如 Cloudflare），请把这些记录设为仅 DNS（DNS-only）。
 
 > **提示：** 现有 VPC 模板使用 Aurora Serverless PostgreSQL 和 Redis Serverless。
+
+#### 同一账户中的第二个堆栈
+
+为它使用单独的 `BaseDomain`，以及不与其他堆栈重叠的名称（见[堆栈名称](#堆栈名称)）。
+
+**ECR 镜像是共享的。** `e2b-core/api`、`e2b-core/db-migrator` 和 `e2b-core/client-proxy` 仓库每个账户只有一份，而不是每个堆栈一份。每个部署的 `build` 步骤都以 `:latest` 推送它们，每个堆栈的这些 job 每次启动都会拉取 `:latest`，因此两个堆栈运行的都是最后推送的那次构建。请让它们保持相同的代码。
+
+**拆除顺序。** 如果一个堆栈运行在另一个堆栈的 VPC 中，请先拆除它。如果先删除拥有该 VPC 的堆栈，它会在另一个堆栈仍在使用时删掉自己的 NAT 网关和路由表，然后在仍被占用的子网上删除失败。在每个堆栈的堡垒机上、于仓库根目录执行 `sudo bash infra-iac/destroy.sh`，除账户中的最后一个堆栈外，都要加上 `--keep-artifacts`。不加该参数时，`destroy.sh` 会删除上述仓库和 `e2bdev/base`，而另一个堆栈仍在使用它们；加上该参数，ECR 仓库和 S3 对象都会保留。
 
 ---
 

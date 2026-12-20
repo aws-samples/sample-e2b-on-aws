@@ -503,26 +503,64 @@ If you already have a VPC with subnets configured, use the `e2b-setup-env-existi
 ### Step 1 — Deploy CloudFormation Stack
 
 1. Open AWS CloudFormation console and create a new stack
-2. Upload the `e2b-setup-env-existing-vpc.yml` file
+2. Upload the `e2b-setup-env-existing-vpc.yml` file (with the AWS CLI, see [Template size](#template-size))
 3. Configure the following parameters:
 
 | Parameter | Description |
 |---|---|
-| **Stack Name** | Must be lowercase (e.g., `e2b-infra`) |
+| **Stack Name** | Lowercase, at most 19 characters and containing `e2b` (e.g., `e2b-infra`), see [Stack name](#stack-name) |
 | `ExistingVpcId` | Your existing VPC ID |
-| `ExistingPrivateSubnet1Id` / `2Id` | Private subnet IDs (two AZs) |
-| `ExistingPublicSubnet1Id` / `2Id` | Public subnet IDs (two AZs) |
-| `PublicAccess` | `public` or `private` access mode |
-| `ClientSubnetType` | `Private` (default) or `Public`; `Public` uses the two public subnets above, which must route `0.0.0.0/0` to an internet gateway |
-| **Architecture, Domain, Key Pair, DB** | Same as standard deployment |
+| `ExistingPrivateSubnet1Id`, `ExistingPrivateSubnet2Id`, `ExistingPrivateSubnet3Id` | Private subnet IDs, one in each of three AZs |
+| `ExistingPublicSubnet1Id`, `ExistingPublicSubnet2Id`, `ExistingPublicSubnet3Id` | Public subnet IDs, one in each of the same three AZs |
+| `PublicAccess` | `public` (default) or `private`, in lowercase (the new-VPC template capitalizes them); `private` makes the load balancer internal, in the private subnets |
+| `ClientSubnetType` | `Private` (default) or `Public`; `Public` uses the three public subnets above, which must route `0.0.0.0/0` to an internet gateway |
+| `AllowRemoteSSHIPs` | CIDR allowed to SSH to the bastion, which runs in `ExistingPrivateSubnet1Id`. Defaults to `10.0.0.0/8`; set your own range if your VPC or admin network is outside it |
+| `Environment` | `prod` (default) or `dev`. `prod` turns on deletion protection for the load balancer and the Aurora cluster, and runs the Nomad server and API nodes on `m7i.4xlarge` instead of `t3.xlarge` (arm64: `m7g.4xlarge` instead of `t4g.xlarge`) |
+| `BaseDomain` | A domain you own, different for every deployment: `*.<BaseDomain>` can point at only one load balancer |
+| `DBUsername` | No default; you have to set it |
+| `DBPassword` | 8-30 characters, letters and digits only, with at least one of each |
+| `Architecture`, `KeyName` | Same as standard deployment |
 
 4. The template automatically discovers your VPC CIDR block via a Lambda function
 
+#### Template size
+
+The template is over the 51,200 bytes CloudFormation accepts as an inline template body (`--template-body`). The console's **Upload a template file** works anyway, because the console stores the file in S3 and passes its URL. With the AWS CLI, upload it to S3 yourself and pass `--template-url`:
+
+```bash
+aws s3 cp e2b-setup-env-existing-vpc.yml s3://<bucket>/
+aws cloudformation create-stack --stack-name <stack-name> --capabilities CAPABILITY_IAM \
+  --template-url https://<bucket>.s3.<region>.amazonaws.com/e2b-setup-env-existing-vpc.yml \
+  --parameters file://<parameters>.json
+```
+
+#### Stack name
+
+The stack name goes into resource names and permissions, so it has to be:
+
+- **Lowercase**: it is part of the S3 bucket names.
+- **At most 19 characters**: the target groups are named `<stack-name>-client-proxy` and `<stack-name>-nomad-server`, and a target group name is limited to 32 characters.
+- **Containing `e2b`**: the bastion's role may only create IAM roles, instance profiles, policies and secrets whose names contain `e2b`, and terraform names them `<stack-name>-...`.
+- **Not another stack's name plus a `-` suffix**, such as `e2b-prod-2` next to `e2b-prod`: permissions scoped to `<stack-name>-*`, like the bastion's Run Command access to the cluster nodes and the nodes' permission to terminate Auto Scaling instances, would reach the other stack too.
+
 ### Step 2 — Post-Deployment
 
-Domain validation, bastion access, DNS setup, monitoring, and testing follow the same process as the [standard deployment](#step-2--validate-domain-certificate) starting from Step 2.
+Domain validation, bastion access, DNS setup, monitoring, and testing follow the same process as the [standard deployment](#step-2--validate-domain-certificate) starting from Step 2. Two of the DNS records have a deadline:
+
+- Add the ACM validation CNAME ([Step 2](#step-2--validate-domain-certificate)) while the stack is still creating. Until the certificate is validated the stack stays in `CREATE_IN_PROGRESS`, and the deploy chain waits for the stack to complete.
+- Point `*.<BaseDomain>` at the load balancer ([Step 5](#step-5--configure-dns-records-cloudflare); the stack outputs its DNS name as `CFNALBDNS`) before the chain reaches `create-template`, which waits five minutes for `https://api.<BaseDomain>/health` and then fails.
+
+If your DNS provider proxies traffic (for example Cloudflare), set these records to DNS-only.
 
 > **Note:** The existing VPC template uses Aurora Serverless PostgreSQL and Redis Serverless.
+
+#### A second stack in the same account
+
+Give it its own `BaseDomain` and a stack name that does not overlap (see [Stack name](#stack-name)).
+
+**ECR images are shared.** The `e2b-core/api`, `e2b-core/db-migrator` and `e2b-core/client-proxy` repositories exist once per account, not per stack. Every deployment's `build` step pushes them as `:latest`, and every stack pulls `:latest` each time those jobs start, so both stacks run whichever build was pushed last. Keep them on the same code.
+
+**Teardown order.** If one stack runs in the other's VPC, tear it down first. Deleting the VPC's own stack first removes its NAT gateway and route tables while the other stack still uses them, and then fails on the subnets that are still in use. On each stack's bastion, run `sudo bash infra-iac/destroy.sh` from the repository root, adding `--keep-artifacts` on every stack except the last in the account. Without the flag, `destroy.sh` deletes those repositories and `e2bdev/base`, which the other stack still uses; with it, ECR repositories and S3 objects are left in place.
 
 ---
 
