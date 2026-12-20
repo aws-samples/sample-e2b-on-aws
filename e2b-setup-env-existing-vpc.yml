@@ -88,7 +88,7 @@ Parameters:
 
   # Client Cluster Configuration - Instance type for client nodes
   ClientInstanceType:
-    Description: "Instance type for client cluster nodes (must support nested virtualization, e.g. *.metal). Leave empty to use architecture default (x86: c5.metal, arm64: c7g.metal)."
+    Description: "Instance type for the client (sandbox) nodes. Empty means r8i.24xlarge (x86_64) / c8g.metal-48xl (arm64). Must match Architecture, and be bare metal or support nested virtualization. If its CPU differs from the build nodes (m8i.4xlarge / c8g.metal-24xl), templates built there will not run on it (503 sandbox_no_compatible_node), so set build_on_client = true in infra-iac/terraform/main.tf before the terraform step."
     Type: String
     Default: ""
 
@@ -1430,8 +1430,8 @@ Outputs:
       - !Ref ClientInstanceType
       - !If
         - IsX64
-        - c5.metal
-        - c7g.metal
+        - r8i.24xlarge
+        - c8g.metal-48xl
     Export:
       Name: !Sub "${AWS::StackName}-CFNCLIENTINSTANCETYPE"
 

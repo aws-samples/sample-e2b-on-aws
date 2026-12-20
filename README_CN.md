@@ -155,24 +155,26 @@ aws autoscaling terminate-instance-in-auto-scaling-group \
 #### Client 机型与模板在哪里构建
 
 沙箱只能跑在与其模板构建时 CPU 型号相同的节点上（以 `/proc/cpuinfo` 里的架构、family、model
-为准），否则报 `503 sandbox_no_compatible_node`。默认的 client 池（`r8i.24xlarge`）和 build 池
-（`m8i.4xlarge`）都是 Xeon 6975P-C，所以能匹配。两者都在 `infra-iac/terraform/main.tf` 的
-`locals` 里设置。
+为准），否则报 `503 sandbox_no_compatible_node`。client 池用栈参数 `ClientInstanceType` 指定的
+机型；留空时为 `r8i.24xlarge`（x86_64）或 `c8g.metal-48xl`（arm64），与 build 池的 `m8i.4xlarge`
+（Xeon 6975P-C）或 `c8g.metal-24xl`（Graviton4）CPU 型号相同，所以能匹配。build 池机型在
+`infra-iac/terraform/main.tf` 的 `locals` 里设置。
 
-如果 client 池用的 CPU 与 build 池不同，比如 7 代 `r7i.metal-24xl`，要么给 build 池换一个
-CPU 型号相同的机型，要么改为在 client 节点上构建模板：
+如果 `ClientInstanceType` 的 CPU 与 build 池不同，比如 7 代 `r7i.metal-24xl`，要么给 build 池换一个
+CPU 型号相同的机型，要么改为在 client 节点上构建模板，在 terraform 步骤之前写进 `main.tf` 的
+`locals`：
 
 ```hcl
-client_instance_type_x86 = "r7i.metal-24xl"
-build_on_client          = true
+build_on_client = true
 ```
 
 client 上的 orchestrator 会在同一个进程里同时运行 template-manager，build 的 Auto Scaling
 组缩到 0，`template-manager` job 不再部署。模板构建与沙箱共用 client 节点的 CPU、内存和
 `/orchestrator` 磁盘。7 代 client 必须是裸金属：只有 8 代 Intel 支持嵌套虚拟化。
 
-对已运行的栈，这是一次维护操作：期间不要构建模板，client 节点上的沙箱会丢失。改完
-`main.tf` 后：
+对已运行的栈，这是一次维护操作：期间不要构建模板，client 节点上的沙箱会丢失。新机型按修改
+[`ClientSubnetType`](#client-节点放置) 的方式设置：先改栈参数，再改 `/opt/config.properties` 里的
+`CFNCLIENTINSTANCETYPE`（terraform 读的是它）。改完 `main.tf` 后：
 
 ```bash
 sudo bash deploy-all.sh --only terraform   # build 池缩到 0，并写入 build_on_client
@@ -192,6 +194,11 @@ sudo bash deploy-all.sh --only deploy      # 停掉 template-manager，重新部
 如果 orchestrator job 没有经过 `--only prepare` 按新设置重新渲染，deploy 步骤会拒绝执行。
 在旧 CPU 上构建的模板无法在新 CPU 上运行，需要重新构建。切回独立 build 池的步骤相同，
 把 `build_on_client` 改为 `false` 即可。
+
+**用更早的模板创建的栈**，`/opt/config.properties` 里的 `CFNCLIENTINSTANCETYPE` 是当时填的
+`ClientInstanceType`，留空的则是 `c5.metal`（x86_64）或 `c7g.metal`（arm64）。terraform 以前忽略
+这个值，现在会按它启动节点，所以这些栈下次跑 terraform 步骤之前，先按上面设置新机型的方式把它改成
+实际运行的机型（没改过 `main.tf` 就是 `r8i.24xlarge` 或 `c8g.metal-48xl`）。
 
 ### 步骤 2 — 验证域名证书
 

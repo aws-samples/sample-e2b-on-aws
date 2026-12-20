@@ -50,11 +50,16 @@ locals {
     ManagedBy   = "Terraform"
   }
   
-  # Instance types for the two Firecracker-hosting pools. Declared here rather
-  # than taken from var.client_instance_type (which carries the stack's
-  # CFNCLIENTINSTANCETYPE parameter) because changing that would require a
-  # CloudFormation stack update. data.aws_ec2_instance_type below reads the same
-  # locals, so the bare-metal detection can never drift from what the ASG runs.
+  # Instance types for the two Firecracker-hosting pools. The client pool runs
+  # var.client_instance_type - the stack's ClientInstanceType, which arrives as
+  # CFNCLIENTINSTANCETYPE - and the defaults below when it is empty. Both
+  # templates' CLIENTINSTANCETYPE output falls back to the same defaults, so
+  # keep the two in step. The build pool always runs the types set here. A
+  # client type whose CPU model differs from the build type's cannot run the
+  # templates built there (503 sandbox_no_compatible_node, see below): set
+  # build_on_client = true for it. data.aws_ec2_instance_type below reads the
+  # same locals, so the bare-metal detection can never drift from what the ASG
+  # runs.
 
   # Client nodes host customer sandboxes.
   #
@@ -85,12 +90,12 @@ locals {
   # 1000 here (flags.go), so it no longer keeps a node below that ceiling: with
   # 4-vCPU templates this type holds about 225 sandboxes, and the placement
   # does not know it. Size the client pool, or the template's vCPUs, for it.
-  client_instance_type_x86 = "r8i.24xlarge"
+  client_instance_type_x86 = var.client_instance_type != "" ? var.client_instance_type : "r8i.24xlarge"
 
   # arm64: the same rule applies, so this has to match the arm build node,
   # build_instance_type_arm below - both Graviton4. a1.metal is not an option
   # regardless, since Firecracker's aarch64 support starts at Graviton2.
-  client_instance_type_arm = "c8g.metal-48xl"
+  client_instance_type_arm = var.client_instance_type != "" ? var.client_instance_type : "c8g.metal-48xl"
 
   # Resolved once so data.aws_ec2_instance_type.client below describes the shape
   # this deployment actually launches; reading the x86 value unconditionally

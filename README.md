@@ -164,17 +164,19 @@ stacks always had: `echo 'CFNCLIENTSUBNETTYPE=Private' | sudo tee -a /opt/config
 
 A sandbox only runs on the CPU model its template was built on (architecture,
 family and model as `/proc/cpuinfo` reports them); on any other node it fails with
-`503 sandbox_no_compatible_node`. By default the client pool (`r8i.24xlarge`) and
-the build pool (`m8i.4xlarge`) both run the Xeon 6975P-C, so they match. Both are
-set in the `locals` of `infra-iac/terraform/main.tf`.
+`503 sandbox_no_compatible_node`. The client pool runs the stack's
+`ClientInstanceType`; left empty, that is `r8i.24xlarge` (x86_64) or
+`c8g.metal-48xl` (arm64), the same CPU model as the build pool's `m8i.4xlarge`
+(Xeon 6975P-C) or `c8g.metal-24xl` (Graviton4), so they match. The build types
+are set in the `locals` of `infra-iac/terraform/main.tf`.
 
-If the client pool runs a CPU the build pool does not, for example a
+If `ClientInstanceType` names a CPU the build pool does not run, for example a
 7th-generation `r7i.metal-24xl`, either give the build pool a type with the same
-CPU model or build the templates on the client nodes:
+CPU model or build the templates on the client nodes, set in the `locals` of
+`main.tf` before the terraform step:
 
 ```hcl
-client_instance_type_x86 = "r7i.metal-24xl"
-build_on_client          = true
+build_on_client = true
 ```
 
 The client orchestrator then runs template-manager in the same process, the build
@@ -184,7 +186,10 @@ sandboxes. A 7th-generation client has to be bare metal: only 8th-generation
 Intel offers nested virtualization.
 
 On a running stack this is a maintenance change: no template builds while it
-runs, and the sandboxes on the client nodes are lost. After editing `main.tf`:
+runs, and the sandboxes on the client nodes are lost. Set a new client type the
+way [`ClientSubnetType`](#client-node-placement) is changed - on the stack, then
+as `CFNCLIENTINSTANCETYPE` in `/opt/config.properties`, which is what terraform
+reads - edit `main.tf`, then:
 
 ```bash
 sudo bash deploy-all.sh --only terraform   # build pool to 0, writes build_on_client
@@ -207,6 +212,13 @@ The deploy step refuses to run if the orchestrator job was not re-rendered by
 `--only prepare` for the new setting. Templates built on the old CPU do not run on
 the new one: rebuild them. Switching back is the same steps with
 `build_on_client = false`.
+
+**Stacks created from an earlier template** carry `ClientInstanceType` as
+`CFNCLIENTINSTANCETYPE` in `/opt/config.properties`, or `c5.metal` (x86_64) /
+`c7g.metal` (arm64) where it was left empty. Terraform ignored that value until
+now and launches it from here on, so before their next terraform step set it to
+the type they run - `r8i.24xlarge` / `c8g.metal-48xl` unless `main.tf` was
+edited - the way a new type is set above.
 
 ### Step 2 — Validate Domain Certificate
 
