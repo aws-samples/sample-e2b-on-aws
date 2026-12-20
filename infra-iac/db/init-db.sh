@@ -157,7 +157,8 @@ bash ./apply-tier-limits.sh
 echo "Seeding initial user and team via upstream seeder..."
 SEED_OUTPUT=$(echo "$email" | make -s -C "$REPO_ROOT/packages/db" seed-db 2>&1)
 SEED_RC=$?
-echo "$SEED_OUTPUT"
+# The deploy chain funnels this output into /tmp/e2b.log; keep it, minus the key.
+echo "$SEED_OUTPUT" | sed -E 's/(Team API Key:[[:space:]]*).*/\1(set, not shown)/'
 if [ $SEED_RC -ne 0 ]; then
     echo "Error: Data population failed"
     exit 1
@@ -207,5 +208,6 @@ echo "Database initialization completed!"
 echo "==================="
 echo "User: $email"
 echo "Team ID: $teamId"
-echo "Team API Key: $teamApiKey"
-echo "export E2B_API_KEY=$teamApiKey"
+# Same log: say where the key is, not what it is.
+echo "Team API Key: (set, not shown)"
+echo "export E2B_API_KEY=\$(jq -r .teamApiKey $REPO_ROOT/infra-iac/db/config.json)"
