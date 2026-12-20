@@ -162,7 +162,7 @@ Parameters:
   AllowRemoteSSHIPs:
     Description: IP address range allowed for SSH (port 22) access to the bastion host (CIDR format), if you want to allow all IPs, please set it to '0.0.0.0/0'
     Type: String
-    Default: "0.0.0.0/0"
+    Default: "10.0.0.0/8"
 
   # Database Configuration - PostgreSQL settings for E2B platform
   DBInstanceIdentifier:
