@@ -15,8 +15,10 @@ Metadata:
           - ExistingVpcId
           - ExistingPrivateSubnet1Id
           - ExistingPrivateSubnet2Id
+          - ExistingPrivateSubnet3Id
           - ExistingPublicSubnet1Id
           - ExistingPublicSubnet2Id
+          - ExistingPublicSubnet3Id
           - PublicAccess
       - Label:
           default: Security Configuration
@@ -98,10 +100,11 @@ Parameters:
     Default: Private
     Description: >-
       Subnets for the client (sandbox host) nodes. Private sends sandbox egress
-      through your private subnets' NAT. Public puts them in ExistingPublicSubnet1Id
-      and ExistingPublicSubnet2Id with a public IP each, so egress leaves through the
-      internet gateway - those subnets must route 0.0.0.0/0 to one - while the client
-      security group still admits inbound traffic from inside the VPC only.
+      through your private subnets' NAT. Public puts them in ExistingPublicSubnet1Id,
+      ExistingPublicSubnet2Id and ExistingPublicSubnet3Id with a public IP each, so
+      egress leaves through the internet gateway - those subnets must route 0.0.0.0/0
+      to one - while the client security group still admits inbound traffic from
+      inside the VPC only.
 
   # Domain Configuration - Settings for SSL certificate and DNS
   BaseDomain:
@@ -125,6 +128,10 @@ Parameters:
     Type: AWS::EC2::Subnet::Id
     Description: ID of existing private subnet in second availability zone
 
+  ExistingPrivateSubnet3Id:
+    Type: AWS::EC2::Subnet::Id
+    Description: ID of existing private subnet in third availability zone
+
   ExistingPublicSubnet1Id:
     Type: AWS::EC2::Subnet::Id
     Description: ID of existing public subnet in first availability zone(not available in private access mode)
@@ -132,6 +139,10 @@ Parameters:
   ExistingPublicSubnet2Id:
     Type: AWS::EC2::Subnet::Id
     Description: ID of existing public subnet in second availability zone(not available in private access mode)
+
+  ExistingPublicSubnet3Id:
+    Type: AWS::EC2::Subnet::Id
+    Description: ID of existing public subnet in third availability zone(not available in private access mode)
 
   PublicAccess:
     Type: String
@@ -748,8 +759,8 @@ Resources:
         - !GetAtt ALBSecurityGroup.GroupId
       Subnets: !If
         - IsPrivateAccess
-        - [!Ref ExistingPrivateSubnet1Id, !Ref ExistingPrivateSubnet2Id]
-        - [!Ref ExistingPublicSubnet1Id, !Ref ExistingPublicSubnet2Id]
+        - [!Ref ExistingPrivateSubnet1Id, !Ref ExistingPrivateSubnet2Id, !Ref ExistingPrivateSubnet3Id]
+        - [!Ref ExistingPublicSubnet1Id, !Ref ExistingPublicSubnet2Id, !Ref ExistingPublicSubnet3Id]
       LoadBalancerAttributes:
         # Long enough that a paused sandbox request is not cut off mid-flight.
         - Key: idle_timeout.timeout_seconds
@@ -1260,6 +1271,12 @@ Outputs:
     Export:
       Name: !Sub "${AWS::StackName}-CFNPRIVATESUBNET2"
 
+  CFNPRIVATESUBNET3:
+    Description: Private Subnet ID in third availability zone for secure resources
+    Value: !Ref ExistingPrivateSubnet3Id
+    Export:
+      Name: !Sub "${AWS::StackName}-CFNPRIVATESUBNET3"
+
   CFNPUBLICSUBNET1:
     Description: Public Subnet ID in first availability zone for internet-facing resources
     Value: !Ref ExistingPublicSubnet1Id
@@ -1271,6 +1288,12 @@ Outputs:
     Value: !Ref ExistingPublicSubnet2Id
     Export:
       Name: !Sub "${AWS::StackName}-CFNPUBLICSUBNET2"
+
+  CFNPUBLICSUBNET3:
+    Description: Public Subnet ID in third availability zone for internet-facing resources
+    Value: !Ref ExistingPublicSubnet3Id
+    Export:
+      Name: !Sub "${AWS::StackName}-CFNPUBLICSUBNET3"
 
   # S3 bucket outputs
   CFNE2BBUCKET:
