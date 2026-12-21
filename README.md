@@ -85,6 +85,7 @@ Before deploying to production, verify these critical security and reliability s
 ## 🚀 Deployment (New VPC)
 
 > To deploy into an existing VPC instead, see [Deployment (Existing VPC)](#-deployment-existing-vpc).
+> AI agents: follow [docs/agent-deploy-runbook.md](docs/agent-deploy-runbook.md) to deploy and tear down the stack with the AWS CLI.
 
 ### Step 1 — Deploy CloudFormation Stack
 

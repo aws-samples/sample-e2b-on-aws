@@ -1,7 +1,7 @@
-# AGENTS.md
+# Agent deployment runbook
 
 A runbook for an AI agent that deploys and tears down this stack end to end with the AWS CLI: each
-step is a command plus the check that proves it worked, and [README.md](README.md) has the reasons.
+step is a command plus the check that proves it worked, and [README.md](../README.md) has the reasons.
 The stack targets the AWS commercial regions (the `aws` partition): the templates and terraform use
 `arn:aws:` ARNs, and the chain uses ECR at `<account-id>.dkr.ecr.<region>.amazonaws.com`
 (`tools/build-and-upload.sh`). Placeholders: `<stack-name>`, `<region>`, `<account-id>`,
@@ -48,7 +48,7 @@ redact() {
 5. **Assume production.** `Environment` defaults to `prod`; keep to read-only calls on every stack
    you did not create in this session unless the human directs otherwise.
 6. **Poll, don't block.** Stack creation, the chain (about 45 minutes on x86_64 `dev`,
-   [README Step 4](README.md#step-4--run-the-deployment-or-watch-it-run)) and teardown run long:
+   [README Step 4](../README.md#step-4--run-the-deployment-or-watch-it-run)) and teardown run long:
    start them detached and check every few minutes with a short call.
 7. **Don't weaken security.** Use SSM, not SSH; never open port 22 to `0.0.0.0/0`, whatever the
    `AllowRemoteSSHIPs` description says; never turn off a protection without the human's approval.
@@ -59,12 +59,12 @@ Ask the human for every value without a default; leave the rest at their default
 
 | Parameter | Choose | Check |
 |---|---|---|
-| stack name | lowercase, starts with a letter, at most 19 characters, contains `e2b`; not another stack's name plus `-...`, and no other stack is this name plus `-...` ([why](README.md#stack-name)) | `[[ $S =~ ^[a-z][a-z0-9-]{0,18}$ && $S == *e2b* ]]`; §3 step 4 |
+| stack name | lowercase, starts with a letter, at most 19 characters, contains `e2b`; not another stack's name plus `-...`, and no other stack is this name plus `-...` ([why](../README.md#stack-name)) | `[[ $S =~ ^[a-z][a-z0-9-]{0,18}$ && $S == *e2b* ]]`; §3 step 4 |
 | `BaseDomain` | a domain the human controls, one per deployment | `^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$`; GATE |
 | `Architecture` | `x86_64` or `arm64` (no default) | |
 | `Environment` | `prod` (default: larger server and API nodes, ALB and Aurora deletion protection) or `dev` | |
-| `ClientInstanceType` | empty means `r8i.24xlarge` (x86_64) or `c8g.metal-48xl` (arm64); else a type of that architecture, bare metal or with nested virtualization. A CPU other than the build nodes' (`m8i.4xlarge`, `c8g.metal-24xl`) needs `build_on_client = true` in `infra-iac/terraform/main.tf` before the terraform step, or templates fail with 503 ([CPU caveat](README.md#client-cpu-and-where-templates-are-built)). A stack from an older template may hold `c5.metal` or `c7g.metal` as `CFNCLIENTINSTANCETYPE`: fix it before the next terraform step | §3 step 3 |
-| `ClientSubnetType` | `Private` (default, NAT egress) or `Public` ([placement](README.md#client-node-placement)) | |
+| `ClientInstanceType` | empty means `r8i.24xlarge` (x86_64) or `c8g.metal-48xl` (arm64); else a type of that architecture, bare metal or with nested virtualization. A CPU other than the build nodes' (`m8i.4xlarge`, `c8g.metal-24xl`) needs `build_on_client = true` in `infra-iac/terraform/main.tf` before the terraform step, or templates fail with 503 ([CPU caveat](../README.md#client-cpu-and-where-templates-are-built)). A stack from an older template may hold `c5.metal` or `c7g.metal` as `CFNCLIENTINSTANCETYPE`: fix it before the next terraform step | §3 step 3 |
+| `ClientSubnetType` | `Private` (default, NAT egress) or `Public` ([placement](../README.md#client-node-placement)) | |
 | `PublicAccess` | new VPC: `Public` or `Private`; existing VPC: `public` or `private`, lowercase | exact case |
 | `KeyName` | an existing EC2 key pair, required even though you use SSM | `aws ec2 describe-key-pairs --key-names <name>` |
 | `DBUsername` | 1-16 letters and digits, starting with a letter, not a reserved word (the strictest rule in the AWS docs, which disagree on length and underscores); the templates do not check it, so a bad name fails the stack at `AuroraCluster` at the latest | `[[ $U =~ ^[A-Za-z][A-Za-z0-9]{0,15}$ ]]` |
@@ -111,7 +111,7 @@ aws cloudformation validate-template --template-url "$URL" --query Capabilities 
   client group can grow to 5 nodes (`clusters` in `infra-iac/terraform/main.tf`), 384 vCPUs more on
   x86_64 and 768 on arm64.
 - Step 4: an existing `e2b-core/api` means another deployment shares the `:latest` images
-  ([README](README.md#a-second-stack-in-the-same-account)): **GATE**, tell the human.
+  ([README](../README.md#a-second-stack-in-the-same-account)): **GATE**, tell the human.
 - Step 6: all six subnets in `ExistingVpcId`, private and public ones in the same three AZs; public
   ones route `0.0.0.0/0` to an `igw-`, private ones to a NAT gateway (the bastion runs in
   `ExistingPrivateSubnet1Id` and needs egress for its toolchain and SSM) unless the human confirms
@@ -231,7 +231,7 @@ grep -aE 'Step [a-z-]+ (OK|FAILED)|E2B Deploy Done|Stack current state|RepoClone
 
 Before the chain reaches `create-template` (it waits five minutes for `https://api.<base-domain>/health`,
 then fails), the human points `*.<base-domain>` (CNAME) at the `CFNALBDNS` output, DNS-only if the
-provider proxies ([README Step 5](README.md#step-5--configure-dns-records-cloudflare)). Check:
+provider proxies ([README Step 5](../README.md#step-5--configure-dns-records-cloudflare)). Check:
 `dig +short CNAME api.<base-domain>` prints the ALB name; after `deploy`,
 `curl -s -o /dev/null -w '%{http_code}\n' https://api.<base-domain>/health` prints `200` (run it on
 the bastion when `PublicAccess` is private: the ALB is internal then).
@@ -246,10 +246,10 @@ the bastion when `PublicAccess` is private: the ALB is internal then).
    and `N/N checks passed`, covering auth, templates, create, pause, resume, fork and delete:
    `cd /opt/infra/sample-e2b-on-aws && python3 tools/api-smoke-test.py 2>&1 | tail -n 40 | redact`.
 4. SDK: run a command in a sandbox, pause it and resume it. Check: `run: ok` and `after resume: hi`.
-   - Pin the [README versions](README.md#client-versions-this-deployment-was-verified-with): the API
+   - Pin the [README versions](../README.md#client-versions-this-deployment-was-verified-with): the API
      serves `POST /sandboxes`, not `POST /v2/sandboxes` (`spec/openapi.yml`), and e2b 2.51.0 and
      later create through `/v2` and fail (observed). Set `E2B_DOMAIN`, pass `template=`
-     ([README](README.md#-using-the-python-sdk)), and give `commands.run(..., background=True)`
+     ([README](../README.md#-using-the-python-sdk)), and give `commands.run(..., background=True)`
      `timeout=0` for long-lived processes: the default ends them after 60 seconds (observed).
    - The bastion has no pip: run the SDK in a container there, so the key stays on the bastion.
      The README script on your machine needs the key off the bastion: **GATE**.
@@ -296,7 +296,7 @@ docker run --rm --network host -e T -e E2B_DOMAIN \
 1. Look first. Any `Existing*BucketName` set: **stop (GATE)**: both scripts empty the buckets the
    stack outputs name (`destroy.sh` the templates and build-cache buckets and `fc-*` prefixes,
    `destroy-cnf.sh` all four), which are then the human's. Other E2B stacks in the account or VPC:
-   follow the [README](README.md#a-second-stack-in-the-same-account) for the order and
+   follow the [README](../README.md#a-second-stack-in-the-same-account) for the order and
    `--keep-artifacts`. On `prod`, neither script turns off Aurora's deletion protection: **GATE**,
    the human turns it off or approves exactly the last command below.
 
@@ -327,7 +327,7 @@ systemd-run --unit e2b-destroy --collect bash -c \
    `aws cloudformation delete-stack --stack-name <stack-name>`; `AuroraCluster` means step 1.
 6. Hand back to the human: delete the ACM validation and `*.<base-domain>` records, decide on the
    `<stack-name>-orch-*` AMI and snapshots, remove the template from `<template-bucket>`, then go
-   through the README's [manual verification](README.md#-resource-cleanup).
+   through the README's [manual verification](../README.md#-resource-cleanup).
 
 ## 9. Where things live
 
