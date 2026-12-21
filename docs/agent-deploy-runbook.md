@@ -14,7 +14,7 @@ file), `<e2b-bucket>` (stack output `CFNE2BBUCKET`), `$BASTION` (bastion instanc
 
 | Secret | Where |
 |---|---|
-| `DBUsername`, `DBPassword` | your parameters file (§4), NoEcho in the stack; the DB credentials also in Secrets Manager `e2b-<stack-name>-db-credential` |
+| `DBUsername`, `DBPassword` | your parameters file (§4), NoEcho in the stack; the DB credentials also in Secrets Manager `e2b-<stack-name>-db-credential`; `DBUsername` also in plain text in the `CFNDBURL` output and its export, which `init` copies into `/opt/config.properties` |
 | Nomad and Consul tokens, gossip key, `api_secret`, `admin_token`, `volume_token_key` | `/opt/config.properties` below `# Terraform outputs added on`; Secrets Manager `<stack-name>-*`; the terraform state |
 | Team API key (`e2b_` and 40 hex digits) | `infra-iac/db/config.json`, key `teamApiKey`; `/opt/config.properties` under `# E2B配置` (from `init-db`; gone after the next `terraform`) |
 | DB URL with password, tokens | `nomad/deploy/*-deploy.hcl`, `/tmp/nomad_env.sh`, `nomad job inspect` |

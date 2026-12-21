@@ -81,6 +81,7 @@ x86 专有的内核参数）。该提交的其余改动没有带入。同步的�
 ## 🚀 部署（新建 VPC）
 
 > 如需部署到现有 VPC，请参阅 [部署（使用现有 VPC）](#-部署使用现有-vpc)。
+> AI Agent：请按 [docs/agent-deploy-runbook.md](docs/agent-deploy-runbook.md) 用 AWS CLI 部署和销毁整个栈。
 
 ### 步骤 1 — 部署 CloudFormation 堆栈
 
