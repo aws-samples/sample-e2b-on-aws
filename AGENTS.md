@@ -16,7 +16,7 @@ file), `<e2b-bucket>` (stack output `CFNE2BBUCKET`), `$BASTION` (bastion instanc
 |---|---|
 | `DBUsername`, `DBPassword` | your parameters file (§4), NoEcho in the stack; the DB credentials also in Secrets Manager `e2b-<stack-name>-db-credential` |
 | Nomad and Consul tokens, gossip key, `api_secret`, `admin_token`, `volume_token_key` | `/opt/config.properties` below `# Terraform outputs added on`; Secrets Manager `<stack-name>-*`; the terraform state |
-| Team API key (`e2b_` and 40 hex digits) | `infra-iac/db/config.json`, key `teamApiKey` |
+| Team API key (`e2b_` and 40 hex digits) | `infra-iac/db/config.json`, key `teamApiKey`; `/opt/config.properties` under `# E2B配置` (from `init-db`; gone after the next `terraform`) |
 | DB URL with password, tokens | `nomad/deploy/*-deploy.hcl`, `/tmp/nomad_env.sh`, `nomad job inspect` |
 | Several of the above | `/tmp/e2b.log`, `/var/log/cloud-init-output.log`: terraform plan and apply print the `[id=...]` of the ACL tokens and gossip key; stacks from older revisions also logged the DB password, the team API key and, from `prepare.sh` and `start.sh`, config values |
 
@@ -67,7 +67,7 @@ Ask the human for every value without a default; leave the rest at their default
 | `ClientSubnetType` | `Private` (default, NAT egress) or `Public` ([placement](README.md#client-node-placement)) | |
 | `PublicAccess` | new VPC: `Public` or `Private`; existing VPC: `public` or `private`, lowercase | exact case |
 | `KeyName` | an existing EC2 key pair, required even though you use SSM | `aws ec2 describe-key-pairs --key-names <name>` |
-| `DBUsername` | letters and digits, starting with a letter | `[[ $U =~ ^[A-Za-z][A-Za-z0-9]*$ ]]` |
+| `DBUsername` | 1-16 letters and digits, starting with a letter, not a reserved word (the strictest rule in the AWS docs, which disagree on length and underscores); the templates do not check it, so a bad name fails the stack at `AuroraCluster` at the latest | `[[ $U =~ ^[A-Za-z][A-Za-z0-9]{0,15}$ ]]` |
 | `DBPassword` | 8-30 letters and digits, at least one of each; generate it (§4) | `[[ $P =~ ^[A-Za-z0-9]{8,30}$ && $P =~ [A-Za-z] && $P =~ [0-9] ]]` |
 | `RepoBranch` | the branch `main` unless the human names another | §3 step 5 |
 | `AutoDeploy` (new VPC) | `true` (default) runs the chain at boot; `false` waits for you, for example to set `build_on_client` before the terraform step | |
