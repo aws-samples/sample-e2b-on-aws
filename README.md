@@ -85,7 +85,12 @@ Before deploying to production, verify these critical security and reliability s
 ## 🚀 Deployment (New VPC)
 
 > To deploy into an existing VPC instead, see [Deployment (Existing VPC)](#-deployment-existing-vpc).
-> AI agents: follow [docs/agent-deploy-runbook.md](docs/agent-deploy-runbook.md) to deploy and tear down the stack with the AWS CLI.
+>
+> **Deploy with an AI agent.** The agent follows [docs/agent-deploy-runbook.md](docs/agent-deploy-runbook.md) to deploy and tear down the stack with the AWS CLI:
+>
+> 1. In the shell you will start the agent from, check that the AWS CLI reaches the target account, then put the DB user name in an environment variable, so it does not go into the chat: `export DB_USERNAME=<name>`.
+> 2. Start the agent in the repository root and send: `Deploy E2B into an existing VPC following docs/agent-deploy-runbook.md. Use the local AWS CLI, profile <profile>, region <region>. Ask me for any missing parameter.` For a new VPC, write "into a new VPC".
+> 3. Answer its questions: it asks for every parameter without a default, and stops for your answer at each GATE, such as the cost, the ACM validation record and the `*.<BaseDomain>` record.
 
 ### Step 1 — Deploy CloudFormation Stack
 

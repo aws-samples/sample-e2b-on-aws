@@ -81,7 +81,12 @@ x86 专有的内核参数）。该提交的其余改动没有带入。同步的�
 ## 🚀 部署（新建 VPC）
 
 > 如需部署到现有 VPC，请参阅 [部署（使用现有 VPC）](#-部署使用现有-vpc)。
-> AI Agent：请按 [docs/agent-deploy-runbook.md](docs/agent-deploy-runbook.md) 用 AWS CLI 部署和销毁整个栈。
+>
+> **用 AI Agent 部署**：Agent 按 [docs/agent-deploy-runbook.md](docs/agent-deploy-runbook.md) 用 AWS CLI 部署和销毁整个栈。
+>
+> 1. 在准备启动 Agent 的终端里，先确认 AWS CLI 能访问目标账号，再把数据库用户名放进环境变量，不要发到对话里：`export DB_USERNAME=<用户名>`。
+> 2. 在仓库根目录启动 Agent，发送：`按 docs/agent-deploy-runbook.md 在已有 VPC 里部署一套 E2B。用本机 AWS CLI，profile <profile>，区域 <region>。缺的参数问我。` 新建 VPC 时把「已有 VPC」改成「新 VPC」。
+> 3. 回答它的提问：没有默认值的参数它会逐个问你；遇到 GATE（如确认成本、添加 ACM 验证记录和 `*.<BaseDomain>` 记录）会停下等你答复。
 
 ### 步骤 1 — 部署 CloudFormation 堆栈
 
