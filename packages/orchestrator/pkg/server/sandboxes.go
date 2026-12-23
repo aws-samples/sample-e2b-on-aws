@@ -212,6 +212,12 @@ func (s *Server) Create(ctx context.Context, req *orchestrator.SandboxCreateRequ
 		return nil, status.Errorf(codes.ResourceExhausted, "max number of running sandboxes on node reached (%d), please retry", maxRunningSandboxesPerNode)
 	}
 
+	releaseVCPUs, err := s.reserveGuestVCPUs(ctx, req.GetSandbox().GetVcpu())
+	if err != nil {
+		return nil, err
+	}
+	defer releaseVCPUs()
+
 	// Check if we've reached the max number of starting instances on this node
 	if req.GetSandbox().GetSnapshot() {
 		err := s.waitForAcquire(ctx)
@@ -616,6 +622,35 @@ func applyNetworkEgress(cfg *sandbox.Config, egress *orchestrator.SandboxNetwork
 	}
 }
 
+// reserveGuestVCPUs refuses a sandbox that would take the node past
+// MaxGuestVCPUsPerNode. The reservation covers the time until the sandbox is in
+// the sandbox map, so a burst of creates or resumes cannot pass together on the
+// same free vCPUs. Release it once the create has returned.
+func (s *Server) reserveGuestVCPUs(ctx context.Context, vcpu int64) (release func(), err error) {
+	limit := int64(s.featureFlags.IntFlag(ctx, featureflags.MaxGuestVCPUsPerNode))
+	if limit <= 0 {
+		return func() {}, nil
+	}
+
+	// Reserved before the sandboxes are read: one that goes live in between is
+	// counted twice for a moment, never missed. Lifecycles rather than Items: a
+	// sandbox being paused or killed keeps its VM until its cleanup is done.
+	guestVCPUs := s.startingVCPUs.Add(vcpu)
+	release = func() { s.startingVCPUs.Add(-vcpu) }
+
+	for _, running := range s.sandboxFactory.Sandboxes.LifecycleItems() {
+		guestVCPUs += running.Config.Vcpu
+	}
+	if guestVCPUs > limit {
+		release()
+		telemetry.ReportEvent(ctx, "max guest vCPUs on node reached")
+
+		return nil, status.Errorf(codes.ResourceExhausted, "max guest vCPUs on node reached (%d), please retry", limit)
+	}
+
+	return release, nil
+}
+
 func (s *Server) List(ctx context.Context, _ *emptypb.Empty) (*orchestrator.SandboxListResponse, error) {
 	_, childSpan := tracer.Start(ctx, "sandbox-list")
 	defer childSpan.End()
@@ -647,6 +682,20 @@ func (s *Server) List(ctx context.Context, _ *emptypb.Empty) (*orchestrator.Sand
 			ExecutionId: sbx.Runtime.ExecutionID,
 			Vcpu:        sbx.Config.Vcpu,
 			RamMb:       sbx.Config.RamMB,
+		})
+	}
+
+	for _, e := range s.sandboxFactory.Sandboxes.EndedItems(time.Now()) {
+		sandboxes = append(sandboxes, &orchestrator.RunningSandbox{
+			ClientId:    s.info.ClientId,
+			StartTime:   timestamppb.New(e.StartedAt),
+			EndTime:     timestamppb.New(e.EndAt),
+			SandboxId:   e.SandboxID,
+			TeamId:      e.TeamID,
+			ExecutionId: e.ExecutionID,
+			Vcpu:        e.Vcpu,
+			RamMb:       e.RamMB,
+			Ended:       true,
 		})
 	}
 
@@ -1586,6 +1635,12 @@ func (s *Server) setupSandboxLifecycle(ctx context.Context, sbx *sandbox.Sandbox
 		closeErr := s.proxy.RemoveFromPool(sbx.LifecycleID)
 		if closeErr != nil {
 			sbxlogger.I(sbx).Warn(ctx, "errors when manually closing connections to sandbox", zap.Error(closeErr))
+		}
+
+		// Build sandboxes have no APIStoredConfig and are not the API's to end.
+		if sbx.GetStopReason() == sandbox.StopReasonCrashed && sbx.APIStoredConfig != nil &&
+			s.featureFlags.BoolFlag(ctx, featureflags.SandboxEndedOnNodeFlag) {
+			s.sandboxFactory.Sandboxes.AddEnded(sbx, time.Now())
 		}
 
 		sbxlogger.E(sbx).Info(ctx, "Sandbox stopped")

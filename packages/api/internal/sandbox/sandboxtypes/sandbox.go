@@ -169,6 +169,8 @@ type NodeSandbox struct {
 	// kill.
 	VCpu  int64
 	RamMB int64
+	// Ended is set by the node when the sandbox ended without being asked to.
+	Ended bool
 }
 
 // ToNodeSandbox reduces a stored sandbox to the node-reported view, so the kill

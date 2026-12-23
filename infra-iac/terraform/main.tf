@@ -84,18 +84,21 @@ locals {
   # which it held on a live stack with use-memfd off (1280 GiB of guest RAM).
   #
   # What caps a nested-virtualization node is the number of guest vCPUs, not
-  # memory: past roughly 9-10x the host's vCPUs (about 900 on this type,
-  # measured with 288 and 384 sandboxes) Firecracker VMs start dying with
-  # KVM_EXIT_FAIL_ENTRY. The orchestrator's max-sandboxes-per-node is raised to
-  # 1000 here (flags.go), so it no longer keeps a node below that ceiling: with
-  # 4-vCPU templates this type holds about 225 sandboxes, and the placement
-  # does not know it. Size the client pool, or the template's vCPUs, for it.
+  # memory: somewhere between 7.5x and 10x the host's vCPUs, Firecracker VMs
+  # start dying with KVM_EXIT_FAIL_ENTRY. On this type 90 sandboxes of 8 vCPUs
+  # (720) all ran and 100 (800) did not; 4-vCPU sandboxes got to about 900.
+  # The orchestrator refuses a sandbox past client_max_guest_vcpus below, so
+  # size the client pool for it: 672 here, 84 sandboxes of 8 vCPUs or 168 of 4.
   client_instance_type_x86 = var.client_instance_type != "" ? var.client_instance_type : "r8i.24xlarge"
 
   # arm64: the same rule applies, so this has to match the arm build node,
   # build_instance_type_arm below - both Graviton4. a1.metal is not an option
   # regardless, since Firecracker's aarch64 support starts at Graviton2.
   client_instance_type_arm = var.client_instance_type != "" ? var.client_instance_type : "c8g.metal-48xl"
+
+  # Guest vCPUs one client node takes, 0 for no limit: 7x the host's on nested
+  # virtualization (see above), none on bare metal.
+  client_max_guest_vcpus = data.aws_ec2_instance_type.client.bare_metal ? 0 : 7 * data.aws_ec2_instance_type.client.default_vcpus
 
   # Resolved once so data.aws_ec2_instance_type.client below describes the shape
   # this deployment actually launches; reading the x86 value unconditionally

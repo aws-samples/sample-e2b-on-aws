@@ -490,10 +490,16 @@ func (c *Cache) Slice(off, length int64) ([]byte, error) {
 		return nil, nil
 	}
 
-	if c.dirtyFile || c.isCached(off, length) {
-		end := min(off+length, c.size)
+	// Checked before the fast path: a finished diff takes it unconditionally and
+	// the tracker reports an empty block range as present, so an offset outside
+	// the file would slice the mapping out of bounds.
+	if off < 0 || off >= c.size || length <= 0 {
+		return nil, BytesNotAvailableError{}
+	}
+	length = min(length, c.size-off)
 
-		return (*c.mmap)[off:end], nil
+	if c.dirtyFile || c.isCached(off, length) {
+		return (*c.mmap)[off : off+length], nil
 	}
 
 	return nil, BytesNotAvailableError{}

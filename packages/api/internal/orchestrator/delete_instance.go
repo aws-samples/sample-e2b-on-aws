@@ -19,6 +19,11 @@ import (
 	sbxlogger "github.com/e2b-dev/infra/packages/shared/pkg/logger/sandbox"
 )
 
+const (
+	pauseTimeout    = 80 * time.Second
+	endEndedTimeout = 10 * time.Second
+)
+
 func (o *Orchestrator) RemoveSandbox(ctx context.Context, teamID uuid.UUID, sandboxID string, opts sandbox.RemoveOpts) error {
 	ctx, span := tracer.Start(ctx, "remove-sandbox")
 	defer span.End()
@@ -98,6 +103,15 @@ func (o *Orchestrator) RemoveSandbox(ctx context.Context, teamID uuid.UUID, sand
 		}
 
 		return nil
+	}
+
+	if opts.Action == sandbox.StateActionPause {
+		// Once the transition commits, caller cancellation must not abandon its
+		// snapshot, and a node that never answers must not hold the caller (and
+		// the evictor's slot) forever.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), pauseTimeout)
+		defer cancel()
 	}
 
 	defer func() { go o.analyticsRemove(context.WithoutCancel(ctx), sbx, opts.Action) }()
@@ -194,6 +208,34 @@ func (o *Orchestrator) removeSandboxFromNode(
 	}
 
 	return nil
+}
+
+// endEndedSandbox ends the store record of a sandbox its node no longer runs.
+// It is called for every sandbox the node lists as ended, on every sync, so it
+// must be idempotent.
+func (o *Orchestrator) endEndedSandbox(ctx context.Context, node sandbox.NodeSandbox) {
+	ctx, cancel := context.WithTimeout(ctx, endEndedTimeout)
+	defer cancel()
+
+	sbx, err := o.sandboxStore.Get(ctx, node.TeamID, node.SandboxID)
+	// Only the node the record places the sandbox on may end it.
+	if err != nil || sbx.ExecutionID != node.ExecutionID || sbx.NodeID != node.NodeID || sbx.ClusterID != node.ClusterID || sbx.State != sandbox.StateRunning {
+		return
+	}
+
+	logger.L().Info(ctx, "Sandbox ended on its node, ending it in the store",
+		logger.WithSandboxID(node.SandboxID),
+		logger.WithNodeID(node.NodeID),
+	)
+
+	err = o.RemoveSandbox(ctx, node.TeamID, node.SandboxID, sandbox.RemoveOpts{
+		Action:            sandbox.StateActionKill,
+		Reason:            sandbox.KillReasonEndedOnNode,
+		ExpectExecutionID: node.ExecutionID,
+	})
+	if err != nil && !errors.Is(err, ErrSandboxNotFound) {
+		logger.L().Warn(ctx, "Failed to end a sandbox that ended on its node", zap.Error(err), logger.WithSandboxID(node.SandboxID))
+	}
 }
 
 func (o *Orchestrator) killOrphanSandbox(ctx context.Context, sbx sandbox.NodeSandbox) {

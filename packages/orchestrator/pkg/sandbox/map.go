@@ -50,6 +50,11 @@ type Map struct {
 	lifecycles *smap.Map[*Sandbox]
 	network    *smap.Map[*Sandbox]
 
+	// ended holds the sandboxes that crashed, keyed by sandboxID, so List can
+	// report them to the API for EndedLifetime. They hold no resources.
+	endedMu sync.Mutex
+	ended   map[string]EndedSandbox
+
 	lifecycleMu      sync.Mutex
 	lifecycleChanged chan struct{}
 
@@ -62,6 +67,7 @@ func NewSandboxesMap() *Map {
 		live:             smap.New[*Sandbox](),
 		lifecycles:       smap.New[*Sandbox](),
 		network:          smap.New[*Sandbox](),
+		ended:            map[string]EndedSandbox{},
 		lifecycleChanged: make(chan struct{}),
 	}
 }

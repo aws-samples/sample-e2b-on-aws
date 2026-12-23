@@ -189,6 +189,7 @@ func New(
 			AddSandboxToRoutingTable: o.addSandboxToRoutingTable,
 			AsyncNewlyCreatedSandbox: o.handleNewlyCreatedSandbox,
 			KillOrphanSandbox:        o.killOrphanSandbox,
+			EndEndedSandbox:          o.endEndedSandbox,
 		},
 	)
 

@@ -75,6 +75,7 @@ type Server struct {
 	featureFlags             *featureflags.Client
 	sbxEventsService         *events.EventsService
 	startingSandboxes        *utils.AdjustableSemaphore
+	startingVCPUs            atomic.Int64 // guest vCPUs of creates in flight, see reserveGuestVCPUs
 	peerRegistry             peerclient.Registry
 	uploadedBuilds           *ttlcache.Cache[string, struct{}]
 	uploads                  *sandbox.Uploads

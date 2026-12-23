@@ -116,6 +116,14 @@ job "orchestrator" {
 
         LAUNCH_DARKLY_API_KEY = "${launch_darkly_api_key}"
 
+        # Report crashed sandboxes to the API, which then ends their record
+        # within one sync (20s) instead of at their timeout.
+        SANDBOX_ENDED_ON_NODE = "true"
+
+        # Refuse sandboxes past this many guest vCPUs on the node, 0 for no
+        # limit. Derived from the client instance type in main.tf.
+        MAX_GUEST_VCPUS_PER_NODE = "${max_guest_vcpus_per_node}"
+
         # "orchestrator", or "orchestrator,template-manager" when the stack builds
         # templates on the client nodes (main.tf build_on_client, resolved in
         # nomad/prepare.sh). Both services in one process share one network slot

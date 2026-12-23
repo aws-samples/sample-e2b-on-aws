@@ -86,6 +86,7 @@ func (n *Node) GetOrphanCandidates(ctx context.Context) ([]sandbox.NodeSandbox, 
 			StartTime:   sbx.GetStartTime().AsTime(),
 			NodeID:      n.ID,
 			ClusterID:   n.ClusterID,
+			Ended:       sbx.GetEnded(),
 		})
 	}
 

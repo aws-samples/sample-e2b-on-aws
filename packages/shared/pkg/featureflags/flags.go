@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,6 +122,26 @@ func OverrideBoolFlag(flag BoolFlag, value bool) {
 func OverrideJSONFlag(flag JSONFlag, value ldvalue.Value) {
 	builder := launchDarklyOfflineStore.Flag(flag.name).ValueForAll(value)
 	launchDarklyOfflineStore.Update(builder)
+}
+
+// envBoolOr reads key as a boolean, falling back when it is unset or unparseable.
+func envBoolOr(key string, fallback bool) bool {
+	parsed, err := strconv.ParseBool(env.GetEnv(key, ""))
+	if err != nil {
+		return fallback
+	}
+
+	return parsed
+}
+
+// envIntOr reads key as an integer, falling back when it is unset or unparseable.
+func envIntOr(key string, fallback int) int {
+	parsed, err := strconv.Atoi(env.GetEnv(key, ""))
+	if err != nil {
+		return fallback
+	}
+
+	return parsed
 }
 
 var (
@@ -418,10 +439,18 @@ var (
 	// memory is allocated on first touch, so a large node holds more idle
 	// sandboxes than upstream's count allows. The count is still not a safety
 	// limit: the node's hugepage pool (memory the guests actually use) and, on a
-	// nested-virtualization node, roughly 9-10x the host's vCPUs in guest vCPUs
-	// are reached first by busy or many-vCPU sandboxes. Re-apply on every
+	// nested-virtualization node, MaxGuestVCPUsPerNode below are reached first by
+	// busy or many-vCPU sandboxes. Re-apply on every
 	// upstream sync.
-	MaxSandboxesPerNode = NewIntFlag("max-sandboxes-per-node", 1000)
+	MaxSandboxesPerNode = NewIntFlag("max-sandboxes-per-node", envIntOr("MAX_SANDBOXES_PER_NODE", 1000))
+	// Local addition: caps the guest vCPUs of all sandboxes on one node, 0 for no
+	// cap. A nested-virtualization host runs out of L2 vCPUs long before it runs
+	// out of memory, and Firecracker then dies with KVM_EXIT_FAIL_ENTRY.
+	MaxGuestVCPUsPerNode = NewIntFlag("max-guest-vcpus-per-node", envIntOr("MAX_GUEST_VCPUS_PER_NODE", 0))
+	// SandboxEndedOnNodeFlag lists a sandbox that crashed on its node as ended
+	// for two minutes, so the API's sync ends its record instead of keeping it
+	// running until its end time.
+	SandboxEndedOnNodeFlag = NewBoolFlag("sandbox-ended-on-node", envBoolOr("SANDBOX_ENDED_ON_NODE", false))
 	// The LD keys keep the legacy "gcloud-" prefix, but the limits apply to uploads on all storage providers.
 	StorageConcurrentUploadLimit  = NewIntFlag("gcloud-concurrent-upload-limit", 8)
 	StorageMaxUploadTasks         = NewIntFlag("gcloud-max-tasks", 16)

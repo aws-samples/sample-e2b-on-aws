@@ -87,6 +87,14 @@ func (c *Chunker) Slice(ctx context.Context, off, length int64, upstream storage
 		return nil, fmt.Errorf("failed read from cache at offset %d: %w", off, err)
 	}
 
+	// The cache reports a range outside the file as not available. No fetch can
+	// make it available, and the loop below would not advance past the end.
+	size := c.cache.size
+	if off < 0 || off >= size || length <= 0 {
+		return nil, fmt.Errorf("range at offset %d with length %d is outside the %d byte file", off, length, size)
+	}
+	length = min(length, size-off)
+
 	// Fetch every chunk the range spans (one fetch session per chunk).
 	var src storage.Source
 	end := off + length

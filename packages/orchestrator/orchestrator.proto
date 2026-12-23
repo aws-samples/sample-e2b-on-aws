@@ -249,6 +249,10 @@ message RunningSandbox {
   string execution_id = 7;
   int64 vcpu = 8;
   int64 ram_mb = 9;
+
+  // The sandbox ended on the node without being asked to. An API that does not
+  // act on it leaves the sandbox running in its store until its end time.
+  bool ended = 10;
 }
 
 message SandboxListResponse {

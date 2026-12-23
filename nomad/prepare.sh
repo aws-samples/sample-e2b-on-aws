@@ -100,10 +100,18 @@ case "${build_on_client-false}" in
         ;;
 esac
 
+# Missing on a stack whose terraform step ran before this output existed. Rendered
+# as no limit, which on a nested-virtualization node lets VMs crash under load.
+if [ -z "${max_guest_vcpus_per_node:-}" ]; then
+    echo "WARNING: max_guest_vcpus_per_node is not in /opt/config.properties, client nodes get no guest vCPU limit." >&2
+    echo "         On nested virtualization set it to 7x the client type's vCPUs (672 for r8i.24xlarge)." >&2
+fi
+export max_guest_vcpus_per_node="${max_guest_vcpus_per_node:-0}"
+
 # Derived above rather than read from the config file.
 SUBST_KEYS+=(postgres_password postgres_host postgres_user CFNDBURL REDIS_CA_B64 VOLUME_TOKEN_KEY_B64)
 SUBST_KEYS+=(otel_customer_endpoint otel_customer_header_name otel_customer_header_value)
-SUBST_KEYS+=(RETENTION_APPLY orchestrator_services)
+SUBST_KEYS+=(RETENTION_APPLY orchestrator_services max_guest_vcpus_per_node)
 
 # Process each HCL file in the origin directory.
 #

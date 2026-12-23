@@ -152,6 +152,13 @@ if ! BUILD_ON_CLIENT=$(terraform output -raw build_on_client); then
 fi
 echo "build_on_client=${BUILD_ON_CLIENT}" >> "$CONFIG_FILE"
 
+# Guest vCPUs one client node takes (main.tf local.client_max_guest_vcpus).
+if ! MAX_GUEST_VCPUS=$(terraform output -raw max_guest_vcpus_per_node); then
+    echo "Error: could not read the max_guest_vcpus_per_node terraform output" >&2
+    exit 1
+fi
+echo "max_guest_vcpus_per_node=${MAX_GUEST_VCPUS}" >> "$CONFIG_FILE"
+
 # Extract AWSREGION value from the config file
 AWSREGION=$(grep "^AWSREGION=" "$CONFIG_FILE" | cut -d'=' -f2)
 # Extract CFNAZ1 value from the config file

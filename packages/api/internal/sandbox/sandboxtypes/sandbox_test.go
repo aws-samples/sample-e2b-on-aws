@@ -43,6 +43,11 @@ func TestToNodeSandbox_CopiesEveryField(t *testing.T) {
 
 	value := reflect.ValueOf(got)
 	for i := range value.NumField() {
+		// Reported by the node only; a stored sandbox has no counterpart.
+		if value.Type().Field(i).Name == "Ended" {
+			continue
+		}
+
 		assert.Falsef(t, value.Field(i).IsZero(),
 			"NodeSandbox.%s was not copied from the stored sandbox", value.Type().Field(i).Name)
 	}

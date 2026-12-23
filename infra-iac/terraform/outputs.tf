@@ -72,3 +72,10 @@ output "build_on_client" {
   description = "Whether templates are built by the client orchestrators instead of a build pool"
   value       = local.build_on_client
 }
+
+# start.sh writes it into config.properties as max_guest_vcpus_per_node, where
+# nomad/prepare.sh reads it for the orchestrator job.
+output "max_guest_vcpus_per_node" {
+  description = "Guest vCPUs one client node takes before the orchestrator refuses more sandboxes, 0 for no limit"
+  value       = local.client_max_guest_vcpus
+}

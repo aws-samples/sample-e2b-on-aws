@@ -58,8 +58,24 @@ func (o *Orchestrator) KeepAliveFor(ctx context.Context, teamID uuid.UUID, sandb
 		}
 	}
 	err = o.UpdateSandbox(ctx, sandboxID, sbx.EndTime, sbx.ClusterID, sbx.NodeID)
+	if errors.Is(err, ErrSandboxNotFound) {
+		// Ask again before ending the record: a checkpoint that started after
+		// the store update takes the sandbox off its node for a moment.
+		err = o.UpdateSandbox(ctx, sandboxID, sbx.EndTime, sbx.ClusterID, sbx.NodeID)
+	}
 	if err != nil {
 		if errors.Is(err, ErrSandboxNotFound) {
+			// The node lost the sandbox, and the store update above has just
+			// pushed the expiry of its record. Left in place, the record would
+			// answer connect with 404 and resume with 409 until it expires.
+			o.endEndedSandbox(context.WithoutCancel(ctx), sbx.ToNodeSandbox())
+
+			// Reported as not in the store, which is what makes connect resume
+			// from the snapshot, only once that is true.
+			if _, getErr := o.sandboxStore.Get(ctx, teamID, sandboxID); errors.Is(getErr, sandbox.ErrNotFound) {
+				err = getErr
+			}
+
 			return nil, &api.APIError{Code: http.StatusNotFound, ClientMsg: utils.SandboxNotFoundMsg(sandboxID), Err: err}
 		}
 

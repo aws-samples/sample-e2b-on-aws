@@ -55,6 +55,8 @@ const (
 	KillReasonAdmin               KillReason = "admin"
 	KillReasonOrphaned            KillReason = "orphaned"
 	KillReasonBaseTemplateMissing KillReason = "base_template_missing"
+	// KillReasonEndedOnNode ends the record of a sandbox its node no longer runs.
+	KillReasonEndedOnNode KillReason = "ended_on_node"
 )
 
 // String returns the reason as a string, normalizing the empty value to

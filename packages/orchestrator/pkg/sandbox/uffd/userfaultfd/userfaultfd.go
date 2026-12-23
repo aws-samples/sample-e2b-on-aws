@@ -946,7 +946,9 @@ func (u *Userfaultfd) faultPage(
 		if r := recover(); r != nil {
 			u.logger.Error(ctx, "UFFD serve panic", zap.Any("pagesize", u.pageSize), zap.Any("panic", r))
 			outcome = faultDiscarded
-			err = fmt.Errorf("uffd serve panic: %v", r)
+			// Fatal like a failed read: the guest threads blocked on this page
+			// are only woken by the sandbox exiting.
+			err = errors.Join(fmt.Errorf("uffd serve panic: %v", r), safeInvoke(onFailure))
 		}
 	}()
 
