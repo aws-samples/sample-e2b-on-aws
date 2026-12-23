@@ -23,6 +23,7 @@ Metadata:
           - PrivateSubnet2Block
           - PrivateSubnet3Block
           - PublicAccess
+          - ExcludePublicSubnetsFromBPA
       - Label:
           default: Security Configuration
         Parameters:
@@ -169,6 +170,20 @@ Parameters:
       - Private
     Default: Public
 
+  ExcludePublicSubnetsFromBPA:
+    Type: String
+    AllowedValues:
+      - "true"
+      - "false"
+    Default: "false"
+    Description: >-
+      Set to true only when the account has VPC Block Public Access turned on in
+      block-ingress mode. Block-bidirectional mode also stops the NAT gateway,
+      which this does not exempt.
+      It exempts this stack's three public subnets, so the bastion can reach the
+      internet and the load balancer can be reached. The account setting and the
+      private subnets are left alone.
+
   # Bastion Configuration - Settings for the deployment and management server
   KeyName:
     Description: EC2 Key Pair name for SSH access to the bastion host (deployment server)
@@ -275,6 +290,7 @@ Conditions:
   CreateBuildCacheBucket: !Equals [!Ref ExistingBuildCacheBucketName, ""]
   ShouldAutoDeploy: !Equals [!Ref AutoDeploy, "true"]
   IsPrivateAccess: !Equals [!Ref PublicAccess, Private]
+  ShouldExcludeFromBPA: !Equals [!Ref ExcludePublicSubnetsFromBPA, "true"]
 
 # ===================================================================================================
 # Resources - AWS resources to be provisioned for the E2B infrastructure
@@ -353,6 +369,29 @@ Resources:
           Value: !Sub ${AWS::StackName}-public-3
         - Key: kubernetes.io/role/elb
           Value: "1"
+
+  # VPC Block Public Access exclusions - these live here and not in Terraform because
+  # Terraform runs on the bastion, which needs internet access from its first boot.
+  PublicSubnet1BPAExclusion:
+    Type: AWS::EC2::VPCBlockPublicAccessExclusion
+    Condition: ShouldExcludeFromBPA
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      InternetGatewayExclusionMode: allow-bidirectional
+
+  PublicSubnet2BPAExclusion:
+    Type: AWS::EC2::VPCBlockPublicAccessExclusion
+    Condition: ShouldExcludeFromBPA
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      InternetGatewayExclusionMode: allow-bidirectional
+
+  PublicSubnet3BPAExclusion:
+    Type: AWS::EC2::VPCBlockPublicAccessExclusion
+    Condition: ShouldExcludeFromBPA
+    Properties:
+      SubnetId: !Ref PublicSubnet3
+      InternetGatewayExclusionMode: allow-bidirectional
 
   # Private Subnet in AZ1 - Isolated network segment in first availability zone for backend services
   PrivateSubnet1:
@@ -1274,6 +1313,13 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub "${AWS::StackName}-bastion"
+        # This reference makes the bastion wait for the exclusion. DependsOn cannot do
+        # it: CloudFormation rejects a DependsOn on a resource whose condition is false.
+        - !If
+          - ShouldExcludeFromBPA
+          - Key: BPAExclusion
+            Value: !Ref PublicSubnet1BPAExclusion
+          - !Ref AWS::NoValue
       UserData: !Base64
         Fn::Join:
           - ""
