@@ -5,7 +5,7 @@ live stack with `main` (client nodes `r8i.24xlarge`), then tested again with the
 
 | Failure | On `main` | On this branch |
 |---|---|---|
-| A page fault that panics or is never answered hangs the VM. The next pause never returns and keeps one of the API's 256 eviction slots | VM and slot still held after 7 minutes | panic: sandbox ends at once. No answer: pause gives up after 80 s, the VM is killed and the slot freed |
+| A page fault that panics or is never answered hangs the VM. The next pause never returns and keeps one of the API's 256 eviction slots | VM and slot still held after 7 minutes | panic: sandbox ends at once. No answer: pause gives up after 120 s, the VM is killed and the slot freed |
 | A VM crashes and the API does not notice | connect 404, resume 409, GET 200 until the sandbox times out | connect and resume start it from its last snapshot; without a snapshot every call answers 404 |
 | Too many guest vCPUs on a nested-virtualization node | 150 sandboxes of 8 vCPUs accepted, 28 dead (`KVM_EXIT_FAIL_ENTRY`) | 84 accepted, all alive under CPU load, the rest refused with 503/504 |
 

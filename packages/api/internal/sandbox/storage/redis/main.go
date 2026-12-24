@@ -18,7 +18,7 @@ import (
 
 const (
 	lockTimeout            = time.Minute
-	transitionKeyTTL       = 95 * time.Second // Outlives the 80-second pause and 10-second terminal write.
+	transitionKeyTTL       = 135 * time.Second // Outlives the 120-second pause and 10-second terminal write.
 	transitionResultKeyTTL = 30 * time.Second
 	lockRetryMinInterval   = 200 * time.Millisecond
 	lockRetryMaxInterval   = time.Second

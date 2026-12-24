@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	pauseTimeout    = 80 * time.Second
+	pauseTimeout    = 120 * time.Second
 	endEndedTimeout = 10 * time.Second
 )
 

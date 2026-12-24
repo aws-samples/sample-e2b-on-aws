@@ -192,5 +192,5 @@ func TestRemoveSandbox_PauseHasDeadline(t *testing.T) {
 
 	err = o.RemoveSandbox(context.WithoutCancel(t.Context()), paused.TeamID, paused.SandboxID, sandbox.RemoveOpts{Action: sandbox.StateActionPause})
 	require.ErrorIs(t, err, ErrSandboxOperationFailed)
-	assert.InDelta(t, pauseTimeout.Seconds(), client.pauseDeadline.Seconds(), 5)
+	assert.InDelta(t, 120, client.pauseDeadline.Seconds(), 5)
 }

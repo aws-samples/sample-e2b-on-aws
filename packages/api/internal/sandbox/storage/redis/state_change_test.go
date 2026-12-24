@@ -460,6 +460,7 @@ func TestStartRemoving_TransitionKeyTTL(t *testing.T) {
 	require.NoError(t, err)
 	assert.Greater(t, ttl, time.Duration(0))
 	assert.LessOrEqual(t, ttl, transitionKeyTTL)
+	assert.Greater(t, ttl, 130*time.Second)
 }
 
 func TestStartRemoving_CallbackMarksTransitionCompleted(t *testing.T) {
