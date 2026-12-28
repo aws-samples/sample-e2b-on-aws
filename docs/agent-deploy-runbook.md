@@ -239,28 +239,36 @@ the bastion when `PublicAccess` is private: the ALB is internal then).
 ### 5.5 Upgrade a running stack
 
 **GATE**: the human names the stack, the target commit and the time. Restarting the orchestrator
-ends the sandboxes on its node, so they pause the ones to keep. Another **GATE** before step 3: the
-diff touches `e2b-setup-env*.yml` or `infra-iac/terraform/` (a stack update or a `terraform` run,
-not covered here; the stability fixes need neither, see step 2), or adds files under
-`packages/db/migrations/` (the api applies them when it starts, so take an Aurora snapshot first).
+ends the sandboxes on its node, so they pause the ones to keep; the API still lists the ended ones
+as running until their timeout (observed). Another **GATE** before step 3: the diff touches
+`e2b-setup-env*.yml` or `infra-iac/terraform/` (a stack update or a `terraform` run, not covered
+here; the stability fixes need neither, see step 2), or adds files under `packages/db/migrations/`
+(the api applies them when it starts, so take an Aurora snapshot first).
 
 1. On the bastion, check out the target and list what changed. Check: `git log --oneline -1` shows
-   the target.
+   the target, and the last command prints the files that trigger the GATE before step 3, or
+   `no GATE paths` (`--stat` shortens long paths, observed).
 2. Add the `/opt/config.properties` keys the target needs by hand (for the stability fixes,
    `max_guest_vcpus_per_node`: [incident-fixes](incident-fixes.md#deploy)). Don't run `terraform`
    for that: it issues a new admin token. Never run `init-db` or `--force` (§5.3).
 3. Run `--only build`, then `--only prepare`, each with `start-chain.sh` (§5.2). Check:
-   `Step build OK`, then `Step prepare OK`. `build` overwrites the `e2b-core/*:latest` images, which
-   every stack in the account and region pulls at its next restart (§3 step 4).
+   `Step build OK`, then `Step prepare OK`, each stamped after you started it: the log keeps the
+   lines of earlier runs. `prepare` ends in about 3 seconds, so `start-chain.sh` prints `inactive`
+   and SSM reports Failed; the log line decides (observed). `build` overwrites the
+   `e2b-core/*:latest` images, which every stack in the account and region pulls at its next
+   restart (§3 step 4).
 4. Restart the api one allocation at a time, before the deploy. Its job file seldom changes, and
    while it doesn't, Nomad keeps the old image (observed). This takes about 2.5 minutes (observed).
-5. Run `--only deploy` the same way. Check: `Step deploy OK`. A job whose rendered file changed
-   restarts on its own.
+5. Run `--only deploy` the same way. Check: a new `Step deploy OK`. A job whose rendered file
+   changed restarts on its own.
 6. Check: every running allocation of `api`, `client-proxy`, `orchestrator` and, where it runs,
-   `template-manager` was created after `Step build OK` (`nomad job status <job>`). Reschedule any
-   that wasn't: an unchanged orchestrator job keeps the old binary (observed). For the orchestrator
-   the restart prints a port collision and exits 1, but the new allocation still starts about 5
-   seconds later (observed). Then run §6 steps 1 and 3.
+   `template-manager` was created after `Step build OK` (`nomad job status -verbose <job>`; plain
+   `status` shows only how long ago). Reschedule any that wasn't: a job whose file didn't change
+   keeps the old image or binary (observed). For the stability fixes that's `client-proxy` (about
+   10 seconds) and `template-manager` (about a minute), while the orchestrator's file changes and
+   it restarts in step 5 (observed). Rescheduling the orchestrator prints a port collision and
+   exits 1, but the new allocation still starts about 5 seconds later (observed). Then run §6
+   steps 1 and 3.
 
 ```bash
 # upgrade-checkout.sh, on the bastion (define redact first; put the target in place of <commit>)
@@ -269,6 +277,8 @@ OLD=$(sudo -u ubuntu git rev-parse HEAD)
 sudo -u ubuntu git fetch -q origin && sudo -u ubuntu git checkout -q <commit> || exit 1
 sudo -u ubuntu git log --oneline -1
 sudo -u ubuntu git diff --stat "$OLD" HEAD | tail -n 40
+sudo -u ubuntu git diff --name-only "$OLD" HEAD \
+  | grep -E '^(e2b-setup-env|infra-iac/terraform/|packages/db/migrations/)' || echo "no GATE paths"
 
 # restart.sh, on the bastion (define redact first): JOB=api for step 4, the job to reschedule for step 6
 JOB=api
