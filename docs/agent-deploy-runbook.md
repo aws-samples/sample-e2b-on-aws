@@ -1,9 +1,9 @@
 # Agent deployment runbook
 
-A runbook for an AI agent that deploys and tears down this stack end to end with the AWS CLI: each
-step is a command plus the check that proves it worked, and [README.md](../README.md) has the reasons.
-The stack targets the AWS commercial regions (the `aws` partition): the templates and terraform use
-`arn:aws:` ARNs, and the chain uses ECR at `<account-id>.dkr.ecr.<region>.amazonaws.com`
+A runbook for an AI agent that deploys, upgrades and tears down this stack end to end with the AWS
+CLI: each step is a command plus the check that proves it worked, and [README.md](../README.md) has
+the reasons. The stack targets the AWS commercial regions (the `aws` partition): the templates and
+terraform use `arn:aws:` ARNs, and the chain uses ECR at `<account-id>.dkr.ecr.<region>.amazonaws.com`
 (`tools/build-and-upload.sh`). Placeholders: `<stack-name>`, `<region>`, `<account-id>`,
 `<base-domain>`, `<template-bucket>` (an S3 bucket in `<region>` the human names for the template
 file), `<e2b-bucket>` (stack output `CFNE2BBUCKET`), `$BASTION` (bastion instance ID, §4 step 4).
@@ -41,8 +41,8 @@ redact() {
 ```
 
 3. **Stop at every GATE** until the human answers. Among them: inputs and cost (§3), the ACM record
-   (§4), the wildcard record (§5.4), the team API key leaving the bastion (§6), and all of
-   teardown (§8).
+   (§4), the wildcard record (§5.4), the upgrade (§5.5), the team API key leaving the bastion (§6),
+   and all of teardown (§8).
 4. **Delete only what this stack created**: never another stack's resources, buckets passed in as
    `Existing*BucketName`, DNS records, or anything you found but did not create.
 5. **Assume production.** `Environment` defaults to `prod`; keep to read-only calls on every stack
@@ -235,6 +235,48 @@ provider proxies ([README Step 5](../README.md#step-5--configure-dns-records-clo
 `dig +short CNAME api.<base-domain>` prints the ALB name; after `deploy`,
 `curl -s -o /dev/null -w '%{http_code}\n' https://api.<base-domain>/health` prints `200` (run it on
 the bastion when `PublicAccess` is private: the ALB is internal then).
+
+### 5.5 Upgrade a running stack
+
+**GATE**: the human names the stack, the target commit and the time. Restarting the orchestrator
+ends the sandboxes on its node, so they pause the ones to keep. Another **GATE** before step 3: the
+diff touches `e2b-setup-env*.yml` or `infra-iac/terraform/` (a stack update or a `terraform` run,
+not covered here; the stability fixes need neither, see step 2), or adds files under
+`packages/db/migrations/` (the api applies them when it starts, so take an Aurora snapshot first).
+
+1. On the bastion, check out the target and list what changed. Check: `git log --oneline -1` shows
+   the target.
+2. Add the `/opt/config.properties` keys the target needs by hand (for the stability fixes,
+   `max_guest_vcpus_per_node`: [incident-fixes](incident-fixes.md#deploy)). Don't run `terraform`
+   for that: it issues a new admin token. Never run `init-db` or `--force` (§5.3).
+3. Run `--only build`, then `--only prepare`, each with `start-chain.sh` (§5.2). Check:
+   `Step build OK`, then `Step prepare OK`. `build` overwrites the `e2b-core/*:latest` images, which
+   every stack in the account and region pulls at its next restart (§3 step 4).
+4. Restart the api one allocation at a time, before the deploy. Its job file seldom changes, and
+   while it doesn't, Nomad keeps the old image (observed). This takes about 2.5 minutes (observed).
+5. Run `--only deploy` the same way. Check: `Step deploy OK`. A job whose rendered file changed
+   restarts on its own.
+6. Check: every running allocation of `api`, `client-proxy`, `orchestrator` and, where it runs,
+   `template-manager` was created after `Step build OK` (`nomad job status <job>`). Reschedule any
+   that wasn't: an unchanged orchestrator job keeps the old binary (observed). For the orchestrator
+   the restart prints a port collision and exits 1, but the new allocation still starts about 5
+   seconds later (observed). Then run §6 steps 1 and 3.
+
+```bash
+# upgrade-checkout.sh, on the bastion (define redact first; put the target in place of <commit>)
+cd /opt/infra/sample-e2b-on-aws || exit 1
+OLD=$(sudo -u ubuntu git rev-parse HEAD)
+sudo -u ubuntu git fetch -q origin && sudo -u ubuntu git checkout -q <commit> || exit 1
+sudo -u ubuntu git log --oneline -1
+sudo -u ubuntu git diff --stat "$OLD" HEAD | tail -n 40
+
+# restart.sh, on the bastion (define redact first): JOB=api for step 4, the job to reschedule for step 6
+JOB=api
+cd /opt/infra/sample-e2b-on-aws && source nomad/nomad.sh >/dev/null || exit 1
+nomad job restart -reschedule -yes "$JOB" 2>&1 | tail -n 5 | redact
+```
+
+To roll back, run the same steps with the previous commit.
 
 ## 6. Acceptance
 
