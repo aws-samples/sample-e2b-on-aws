@@ -360,8 +360,9 @@ CLUSTER=$(aws cloudformation describe-stack-resource --stack-name <stack-name> \
 aws rds modify-db-cluster --db-cluster-identifier "$CLUSTER" --no-deletion-protection --apply-immediately
 ```
 
-2. On the bastion, from the repository root, run both dry runs and show the human the plan:
-   `bash infra-iac/destroy.sh --dry-run 2>&1 | redact`, `bash infra-iac/destroy-cnf.sh --dry-run 2>&1 | redact`.
+2. On the bastion, from the repository root, run the dry run and show the human the plan:
+   `bash infra-iac/destroy.sh --dry-run 2>&1 | redact`. `destroy-cnf.sh --dry-run` refuses while
+   terraform still manages resources (observed), so it waits for step 4.
 3. Run `destroy.sh` detached (it runs `terraform destroy`) and poll `tail -n 30 /tmp/destroy.log | redact`.
    Check: `destroy.sh exit=0`. Keep the AMI and snapshot commands it prints for the human.
 
@@ -371,8 +372,12 @@ systemd-run --unit e2b-destroy --collect bash -c \
   'export HOME=/root; cd /opt/infra/sample-e2b-on-aws && bash infra-iac/destroy.sh --yes >/tmp/destroy.log 2>&1; echo "destroy.sh exit=$?" >>/tmp/destroy.log'
 ```
 
-4. `bash infra-iac/destroy-cnf.sh --yes` on the bastion empties the buckets and issues the delete;
-   the bastion, and maybe the SSM command, go with the stack. Never `--force`: it orphans terraform's resources.
+4. On the bastion, run `bash infra-iac/destroy-cnf.sh --dry-run 2>&1 | redact` and show the human
+   the plan, then `bash infra-iac/destroy-cnf.sh --yes`. It empties the buckets, but its
+   `delete-stack` fails with AccessDenied: the bastion role may only describe and list stacks
+   (observed). So on your machine, check that the buckets are empty, then run
+   `aws cloudformation delete-stack --stack-name <stack-name>`. Never `--force`: it orphans
+   terraform's resources.
 5. On your machine, poll `describe-stacks` (§4 step 3) until it fails with "does not exist". On
    `DELETE_FAILED`, query the events for `DELETE_FAILED`: a bucket that got objects after emptying
    (only one this stack created) is emptied, versions included, then
